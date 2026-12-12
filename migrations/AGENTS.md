@@ -7,6 +7,9 @@ Database schema definitions and SQL migration scripts.
 Root AGENTS.md -> migrations/AGENTS.md
 
 ## Local Contracts
+
+- 010_invoice_origin.sql adds invoices.auto_created. The retryable CLI handler recognizes only exact legacy automation notes matching the linked order ID.
+- 011_payroll.sql creates payroll_periods and payroll_lines. Approval snapshots contain financial inputs and order IDs, without customer contact details.
 - `includes/migration_runner.php` is the executable migration contract. Known legacy migrations have idempotent handlers; SQL files remain ordered, durable schema records.
 - `001_bootstrap.sql` establishes the base schema; `002_*` legacy filenames are preserved for compatibility; `003_production_hardening.sql` supplies account-scoped login throttling, `technicians.engineer_rate`, `invoices.updated_at`, and `system_errors`.
 - `004_search_sensitive_reporting.sql` adds indexed FULLTEXT/prefix search, report indexes, stable legacy status timestamps, and application-key encryption of existing device PINs.
