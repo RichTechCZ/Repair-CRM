@@ -22,7 +22,7 @@ jobs:
         run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
 
   mysql-integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       mysql:
         image: mysql:8.0

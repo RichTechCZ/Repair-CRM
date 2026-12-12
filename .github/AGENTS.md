@@ -8,7 +8,7 @@ Root `AGENTS.md` owns repository-wide quality expectations; this folder owns the
 
 # Local Contracts
 
-- Quality runs tests/browser.cjs with Chromium against the disposable MySQL fixtures after integration tests.
+- Quality runs tests/browser.cjs with Chromium on Ubuntu 24.04 against the disposable MySQL fixtures after integration tests.
 - Compare installed and target migration blob hashes before queueing. The worker periodically renews its lease during FTPS operations and stops writing on lease loss.
 
 - `workflows/quality.yml` must lint all tracked PHP sources and JavaScript assets and run `php tests/run.php` on every push and pull request.
