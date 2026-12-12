@@ -8,6 +8,11 @@ Root AGENTS.md -> models/AGENTS.md
 
 ## Local Contracts
 
+- Before migration 010, match only the exact legacy order marker in notes.
+
+- OrderStatusService verifies form snapshots before writes. After commit, log notification and sync failures independently of the order transaction.
+- InvoiceAutomation uses invoices.auto_created for reopening. InvoicePolicy selects the latest active regular invoice by issue date and ID for order prints and the order card.
+
 - Persist the MyInvoice creation claim before dispatch, persist the draft ID before issue, and reconcile an unknown creation result before another create. For a stuck creating claim, match the supplier, customer, variable symbol and total with the accountant. If confirmed present, record the verified external ID and its state (pending_issue for a draft awaiting issue). Clear the claim only after confirming absence.
 - `InvoiceManager.php` / `InvoiceAutomation.php` / `MyInvoiceApiClient.php` — accounting and MyInvoice sync.
 - `resolveInvoiceTotal()` in `InvoiceAutomation.php` derives the customer charge from `final_cost` (or `estimated_cost` only when final cost is absent); never add order-item selling prices to an invoice total.

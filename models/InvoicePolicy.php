@@ -118,3 +118,16 @@ function crmSuggestInvoiceNumber(PDO $pdo): string
     }
     return crmFormatInvoiceNumber($next, $prefix);
 }
+
+/** Choose by issue date and ID. A late payment never promotes an older document. */
+function crmOrderInvoice(PDO $pdo, int $orderId, bool $includeCancelled = false): ?array
+{
+    $active = $includeCancelled ? '' : " AND status <> 'cancelled'";
+    $stmt = $pdo->prepare(
+        "SELECT id, invoice_number, date_issue, date_due, payment_date, payment_method, status, total_amount
+         FROM invoices WHERE order_id = ? AND (invoice_type IS NULL OR invoice_type <> 'credit_note') $active
+         ORDER BY (status = 'cancelled') ASC, date_issue DESC, id DESC LIMIT 1"
+    );
+    $stmt->execute([$orderId]);
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}

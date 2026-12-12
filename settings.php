@@ -631,8 +631,12 @@ require_once 'includes/header.php';
                             <h2 id="release-title"><?= e(__('updates_title')) ?></h2>
                             <div class="d-flex flex-wrap gap-2">
                                 <button type="button" class="btn btn-outline-secondary btn-sm" id="btnCheckUpdates" data-crm-action="check-updates"><?= e(__('check_updates')) ?></button>
-                                <?php if ($releaseTarget): ?>
-                                    <a class="btn btn-primary btn-sm" href="<?= e($releaseTarget['workflow']) ?>"><?= e(__('open_github_deploy')) ?></a>
+                                <?php if ($releaseTarget && ($_SESSION['role'] ?? '') === 'admin'): ?>
+                                    <form id="crmUpdateForm" class="m-0" method="post" action="api/run_update.php">
+                                        <?= csrfField() ?>
+                                        <input name="revision" type="hidden">
+                                        <button class="btn btn-primary btn-sm" type="submit" disabled><?= e(__('release_update_button')) ?></button>
+                                    </form>
                                 <?php endif; ?>
                             </div>
                         </header>
@@ -641,7 +645,7 @@ require_once 'includes/header.php';
                                 <div class="col-sm-6">
                                     <div class="small text-white-75"><?= e(__('current_version')) ?></div>
                                     <strong><?= e($releaseTarget['version'] ?? '—') ?></strong>
-                                    <code><?= e($installedRevision !== '' ? substr($installedRevision, 0, 7) : '—') ?></code>
+                                    <code id="installedRevision"><?= e($installedRevision !== '' ? substr($installedRevision, 0, 7) : '—') ?></code>
                                 </div>
                                 <div class="col-sm-6">
                                     <div class="small text-white-75"><?= e(__('github_target_version')) ?></div>
@@ -650,7 +654,7 @@ require_once 'includes/header.php';
                                 </div>
                             </div>
                             <p class="small text-white-75 mb-2" id="updateStatusArea" role="status"><?= e(__('checking_updates')) ?></p>
-                            <p class="small mb-2"><a id="deploymentRun" hidden></a><span id="deploymentDetails"></span></p>
+                            <p class="small mb-2" id="deploymentDetails" role="status"></p>
                             <p class="small text-white-75 mb-0"><?= e(__('github_release_instructions')) ?></p>
                         </div>
                     </section>
@@ -918,20 +922,71 @@ const releaseMessages = <?= json_encode([
     'unknown' => __('release_compare_unknown'),
     'current' => __('release_compare_current'),
     'different' => __('release_compare_different'),
-    'run' => __('release_run'),
-    'running' => __('release_run_in_progress'),
-    'success' => __('release_run_success'),
-    'failure' => __('release_run_failure'),
-    'noRun' => __('release_run_none'),
+    'queued' => __('release_request_queued'),
+    'running' => __('release_request_running'),
+    'succeeded' => __('release_request_succeeded'),
+    'failed' => __('release_request_failed'),
+    'workerUnavailable' => __('release_worker_unavailable'),
+    'waitingQuality' => __('release_waiting_quality'),
     'pending' => __('release_remote_pending'),
     'clear' => __('release_remote_clear'),
     'migrationsUnavailable' => __('release_remote_unavailable'),
     'noChangelog' => __('no_changelog'),
 ], $crmJsFlags) ?>;
 
+const crmUpdateForm = document.getElementById('crmUpdateForm');
+let releaseInfo = null;
+let releaseTimer;
+let releaseSubmitting = false;
+
+function renderReleaseRequest() {
+    const details = document.getElementById('deploymentDetails');
+    const request = releaseInfo?.update_request;
+    const pending = request?.state === 'queued' || request?.state === 'running';
+    let message = '';
+    if (request && (pending || request.revision === releaseInfo.remote_revision)) {
+        message = releaseMessages[request.state] + ' · ' + request.revision.slice(0, 7);
+    } else if (crmUpdateForm && releaseInfo && !releaseInfo.can_queue) {
+        message = releaseMessages.workerUnavailable;
+    } else if (releaseInfo?.comparison === 'different' && !releaseInfo.quality_ready) {
+        message = releaseMessages.waitingQuality;
+    }
+    details.textContent = message;
+    if (crmUpdateForm) {
+        crmUpdateForm.elements.revision.value = releaseInfo?.remote_revision || '';
+        crmUpdateForm.querySelector('button').disabled = releaseSubmitting || pending || !releaseInfo?.can_queue
+            || releaseInfo.comparison !== 'different' || !releaseInfo.quality_ready
+            || !Array.isArray(releaseInfo.pending_migrations) || releaseInfo.pending_migrations.length !== 0;
+    }
+    clearTimeout(releaseTimer);
+    if (pending) {
+        releaseTimer = setTimeout(() => checkForUpdates(), 8000);
+    }
+}
+
+crmUpdateForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (releaseSubmitting || crmUpdateForm.querySelector('button').disabled) return;
+    releaseSubmitting = true;
+    renderReleaseRequest();
+    try {
+        const info = await crmFetchJson(crmUpdateForm.action, {
+            method: 'POST',
+            body: new FormData(crmUpdateForm)
+        });
+        releaseInfo.update_request = info.request;
+    } catch (error) {
+        showAlert(error.message || releaseMessages.error);
+    } finally {
+        releaseSubmitting = false;
+        renderReleaseRequest();
+    }
+});
+
 async function checkForUpdates(force = false) {
     const button = document.getElementById('btnCheckUpdates');
     const status = document.getElementById('updateStatusArea');
+    if (button.disabled) return;
     button.disabled = true;
     status.textContent = releaseMessages.checking;
 
@@ -940,21 +995,11 @@ async function checkForUpdates(force = false) {
         const info = await response.json();
         if (!response.ok || !info.success) throw new Error('GitHub update status unavailable');
 
+        releaseInfo = info;
         document.getElementById('remoteVersion').textContent = info.remote_version || '—';
         document.getElementById('remoteRevision').textContent = info.remote_revision.slice(0, 7);
+        document.getElementById('installedRevision').textContent = info.installed_revision.slice(0, 7) || '—';
         status.textContent = releaseMessages[info.comparison] || releaseMessages.unknown;
-        const runLink = document.getElementById('deploymentRun');
-        const run = info.deployment;
-        runLink.hidden = !run;
-        const runState = !run ? 'noRun' : run.status !== 'completed' ? 'running'
-            : run.conclusion === 'success' ? 'success' : 'failure';
-        if (run) {
-            runLink.href = run.url;
-            runLink.textContent = releaseMessages.run;
-        }
-        document.getElementById('deploymentDetails').textContent = run
-            ? ' · ' + releaseMessages[runState] + ' · ' + run.revision.slice(0, 7)
-            : releaseMessages.noRun;
 
         const log = document.getElementById('changelogArea');
         log.replaceChildren();
@@ -984,6 +1029,7 @@ async function checkForUpdates(force = false) {
         status.textContent = releaseMessages.error;
     } finally {
         button.disabled = false;
+        renderReleaseRequest();
     }
 }
 

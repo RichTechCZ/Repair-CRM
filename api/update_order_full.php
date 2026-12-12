@@ -54,6 +54,7 @@ try {
         throw new Exception(__('access_denied_msg'));
     }
 
+    OrderStatusService::assertFormCurrent($current, $_POST['order_version'] ?? null);
     $is_admin = hasPermission('admin_access');
     $new_status = $_POST['status'] ?? $current['status'];
     $canonical_new_status = canonicalOrderStatus($new_status);
@@ -132,13 +133,14 @@ try {
     $moneyChanged = ($postedFinal !== null && abs($postedFinal - $currentRevenueBase) > 0.004)
         || ($postedEstimate !== null && abs($postedEstimate - (float)($current['estimated_cost'] ?? 0)) > 0.004)
         || (isset($_POST['order_type']) && $incoming_order_type !== (string)($current['order_type'] ?? 'Non-Warranty'));
-    if ($moneyChanged) {
+    if (mb_strlen($incoming_shipping) > 50) {
+        throw new InvalidArgumentException(__('missing_data'));
+    }
+    if ($moneyChanged || $incoming_shipping !== (string)($current['shipping_method'] ?? '')) {
         OrderStatusService::assertClosedOrderEditable($canonical_current_status, $is_admin);
     }
 
-    $effective_final_for_issue = $postedFinal !== null
-        ? $postedFinal
-        : ($current['final_cost'] !== null ? (float)$current['final_cost'] : (float)($current['estimated_cost'] ?? 0));
+    $effective_final_for_issue = $postedFinal ?? $current['final_cost'];
 
     // Handover requirements guard the transition into Issued and changes to what it was
     // validated on; editing only notes of an already issued (possibly legacy) order must work.
@@ -252,7 +254,7 @@ try {
     // so the stored order matches what was checked.
     if ($incoming_shipping !== '' && $incoming_shipping !== (string)($current['shipping_method'] ?? '')) {
         $sql .= ', shipping_method = ?';
-        $params[] = mb_substr($incoming_shipping, 0, 50);
+        $params[] = $incoming_shipping;
     }
 
     $sql .= ' WHERE id = ?';

@@ -63,8 +63,7 @@ try {
     $pdo->beginTransaction();
 
     $stmt = $pdo->prepare(
-        'SELECT status, technician_id, estimated_cost, final_cost, shipping_method, order_type, device_brand, device_model, problem_description
-         FROM orders WHERE id = ? FOR UPDATE'
+        'SELECT * FROM orders WHERE id = ? FOR UPDATE'
     );
     $stmt->execute([$order_id]);
     $order_data = $stmt->fetch();
@@ -77,9 +76,16 @@ try {
         throw new Exception(__('access_denied_msg'));
     }
 
+    OrderStatusService::assertFormCurrent($order_data, $_POST['order_version'] ?? null);
     $current_status = $order_data['status'];
     $canonical_current_status = canonicalOrderStatus($current_status);
     $current_tech_id = $order_data['technician_id'];
+    if (mb_strlen($shipping_method) > 50) {
+        throw new InvalidArgumentException(__('missing_data'));
+    }
+    if ($shipping_method !== '' && $shipping_method !== (string)$order_data['shipping_method']) {
+        OrderStatusService::assertClosedOrderEditable($canonical_current_status, $is_admin);
+    }
     $current_estimated = $order_data['estimated_cost'];
     $current_final = $order_data['final_cost'];
 
@@ -99,12 +105,11 @@ try {
         $is_admin
     );
 
-    $effective_final = ($final_cost !== null && $final_cost !== '') ? (float)$final_cost : $current_final;
-    if ($effective_final === null || $effective_final === '' || (float)$effective_final <= 0) {
-        if ($current_estimated !== null && $current_estimated !== '' && (float)$current_estimated > 0) {
-            $effective_final = (float)$current_estimated;
-        }
+    if ($canonical_new_status === 'Issued' && ($final_cost === null || $final_cost === '')) {
+        $final_cost = ($current_final !== null && $current_final !== '') ? $current_final : $current_estimated;
     }
+
+    $effective_final = ($final_cost !== null && $final_cost !== '') ? $final_cost : $current_final;
     $effective_shipping = $shipping_method !== '' ? $shipping_method : ($order_data['shipping_method'] ?? null);
     OrderStatusService::assertIssuedRequirements(
         $canonical_new_status,
@@ -123,10 +128,6 @@ try {
             $sql .= ', shipping_method = ?';
             $params[] = $shipping_method;
         }
-    }
-
-    if ($canonical_new_status === 'Issued' && ($final_cost === null || $final_cost === '')) {
-        $final_cost = ($current_final !== null && $current_final !== '') ? $current_final : $current_estimated;
     }
 
     if ($final_cost !== null && $final_cost !== '') {

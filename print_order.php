@@ -29,7 +29,9 @@ $stmt = $pdo->prepare("SELECT oi.*, COALESCE(NULLIF(oi.part_name, ''), i.part_na
 $stmt->execute([$id]);
 $items = $stmt->fetchAll();
 
-$order_total = (float)($order['final_cost'] ?? $order['estimated_cost'] ?? 0);
+require_once __DIR__ . '/models/InvoicePolicy.php';
+$invoice = crmOrderInvoice($pdo, (int)$order['id']);
+$order_total = (float)($invoice['total_amount'] ?? $order['final_cost'] ?? $order['estimated_cost'] ?? 0);
 
 $target_lang = in_array($_GET['lang'] ?? 'cs', ['cs', 'ru'], true) ? $_GET['lang'] : 'cs';
 function _l($key) {

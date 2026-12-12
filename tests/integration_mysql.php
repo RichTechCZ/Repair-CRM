@@ -16,12 +16,13 @@ if (getenv('CRM_INTEGRATION_DB') !== '1') {
     echo "SKIP: set CRM_INTEGRATION_DB=1 and DB_* for a disposable database to run integration tests\n";
     exit(0);
 }
-if (!preg_match('/_(test|ci|audit)$/', (string)getenv('DB_NAME'))) {
-    fwrite(STDERR, "Refusing to run: DB_NAME must end with _test, _ci or _audit.\n");
-    exit(1);
-}
+define('CRM_ISOLATED_TEST', true);
+define('CRM_STATELESS', true);
+require_once __DIR__ . '/integration_guard.php';
+$expectedConnection = crmIntegrationTarget();
 
 require_once __DIR__ . '/../includes/config.php';
+crmAssertIntegrationConnection($pdo, $expectedConnection);
 require_once __DIR__ . '/../includes/functions.php';
 require_once __DIR__ . '/../includes/reports_stats.php';
 require_once __DIR__ . '/../models/OrderStatusService.php';
@@ -42,9 +43,22 @@ function near(float $expected, float $actual): bool
     return abs($expected - $actual) < 0.005;
 }
 
+// Reject an unexpected live connection before clearing a single fixture row.
+$beforeGuard = $pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn();
+$refused = false;
+try {
+    crmAssertIntegrationConnection($pdo, array_replace($expectedConnection, ['name' => 'different_test']));
+} catch (RuntimeException $e) {
+    $refused = true;
+}
+if (!$refused || $beforeGuard !== $pdo->query('SELECT COUNT(*) FROM orders')->fetchColumn()) {
+    throw new RuntimeException('Integration guard failed to reject a mismatched database safely.');
+}
+
 // ── Fixture ─────────────────────────────────────────────────────────────────
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-foreach (['invoice_items', 'invoices', 'order_items', 'order_status_log', 'order_attachments', 'orders', 'inventory', 'tech_permissions', 'technicians', 'customers'] as $table) {
+$snapshotTables = crmPayrollAvailable() ? ['payroll_lines', 'payroll_periods'] : [];
+foreach ([...$snapshotTables, 'invoice_items', 'invoices', 'order_items', 'order_status_log', 'order_attachments', 'orders', 'inventory', 'tech_permissions', 'technicians', 'customers'] as $table) {
     $pdo->exec("DELETE FROM `{$table}`");
 }
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
@@ -196,7 +210,8 @@ check($ids === [103], 'order search is scoped to the technician');
 $_SESSION = ['user_id' => 1, 'role' => 'admin', 'tech_id' => null];
 check(currentUserCanViewOrder(101) && currentUserCanViewOrder(103), 'administrators see every order');
 $counts = countOrdersByStatusGroups(getDashboardStatusGroups(), null);
-check($counts['ready'] >= 4 && $counts['progress'] >= 1, 'dashboard tiles are counted with one grouped query');
+check($counts['ready'] === (int)$pdo->query("SELECT COUNT(*) FROM orders WHERE status = 'Ready'")->fetchColumn()
+    && $counts['progress'] >= 1, 'ready count excludes issued orders');
 
 // Workshop queue. Tech B already has one issued order, which must stay out of every queue.
 require_once __DIR__ . '/../includes/work_queue.php';
@@ -284,6 +299,65 @@ try {
 } catch (RuntimeException $error) {
     check($error->getMessage() === 'Dashboard access denied.', 'Missing Dashboard owner fails closed');
 }
+
+require_once __DIR__ . '/../includes/release_queue.php';
+$pdo->prepare('DELETE FROM system_settings WHERE setting_key = ?')->execute([CRM_RELEASE_QUEUE_KEY]);
+$queuedRevision = str_repeat('a', 40);
+$queued = crmQueueRelease($pdo, $queuedRevision);
+check($queued['state'] === 'queued', 'release request starts queued');
+check(crmQueueRelease($pdo, str_repeat('b', 40))['id'] === $queued['id'], 'concurrent release requests preserve the first job');
+$running = crmUpdateReleaseRequest($pdo, $queued['id'], 'running', '');
+check($running !== null && $running['state'] === 'running', 'worker claims a queued release');
+check(crmUpdateReleaseRequest($pdo, $queued['id'], 'running', '') === null, 'a second worker cannot claim a live lease');
+check(crmUpdateReleaseRequest($pdo, $queued['id'], 'succeeded', 'wrong') === null, 'a stale worker lease cannot mark a release complete');
+check(!isset(crmPublicReleaseRequest($running)['lease']), 'the browser does not receive the worker lease');
+check(crmUpdateReleaseRequest($pdo, $queued['id'], 'running', 'wrong') === null, 'another worker cannot renew a live lease');
+$renewed = crmUpdateReleaseRequest($pdo, $queued['id'], 'running', $running['lease']);
+check($renewed['lease'] === $running['lease'], 'active worker can extend its own lease');
+$completed = crmUpdateReleaseRequest($pdo, $queued['id'], 'succeeded', $running['lease']);
+check($completed !== null && $completed['state'] === 'succeeded' && !isset($completed['lease']), 'valid worker lease completes the release');
+check(crmQueueRelease($pdo, str_repeat('b', 40))['id'] !== $queued['id'], 'a completed job allows another release');
+$pdo->prepare('DELETE FROM system_settings WHERE setting_key = ?')->execute([CRM_RELEASE_QUEUE_KEY]);
+
+// An old payment cannot date a newer invoice. Freeze the fallback cost and rate at approval.
+$_SESSION = ['user_id' => 1, 'role' => 'admin'];
+$insertOrder->execute([801, 1, 1, 'Issued', 400, 400, 100, '2024-10-12 10:00:00']);
+$pdo->exec("INSERT INTO invoices (order_id, customer_id, invoice_number, date_issue, date_tax, date_due, total_amount, status, payment_date)
+    VALUES (801, 1, 'SEP-801', '2024-09-10','2024-09-10','2024-09-24',1000,'paid','2024-09-20'),
+           (801, 1, 'OCT-801', '2024-10-12','2024-10-12','2024-10-26',1800,'issued',NULL)");
+$pdo->exec("UPDATE inventory SET cost_price = NULL WHERE id = 2");
+$pdo->exec("INSERT INTO order_items (order_id, inventory_id, quantity, price, cost_price) VALUES (801, 2, 2, 800, NULL)");
+$october = static fn() => crmGetTechnicianPayroll($pdo, 1, '2024-10-01', '2024-10-31');
+$preview = $october();
+check(near(0, getDetailedStatsBatch($pdo, '2024-09-01', '2024-09-30')['all']['revenue'])
+    && !crmGetTechnicianPayroll($pdo, 1, '2024-09-01', '2024-09-30')['orders'], 'older payment excluded from September');
+check(near(1800, $preview['totals']['revenue']) && near(50, $preview['totals']['earnings']), 'October uses the latest invoice with handover date');
+if (crmPayrollAvailable()) {
+    crmApprovePayroll($pdo, 1, '2024-10-01', '2024-10-31', crmPayrollHash($preview));
+    crmApprovePayroll($pdo, 1, '2024-10-01', '2024-10-31', crmPayrollHash($preview));
+    $pdo->exec('UPDATE technicians SET engineer_rate = 30 WHERE id = 1');
+    $pdo->exec('UPDATE inventory SET cost_price = 100 WHERE id = 2');
+    $approved = $october();
+    check($approved['approved_at'] && $approved['totals'] === $preview['totals'] && near(50, $approved['rate'])
+        && near(50, getDetailedStatsBatch($pdo, '2024-10-01', '2024-10-31')['all']['earnings']), 'approved payroll and summary retain cost and rate');
+
+    $pdo->exec("UPDATE orders SET status='In Repair', shipping_date=NULL WHERE id=801");
+    check(near(0, getDetailedStatsBatch($pdo, '2024-10-01', '2024-10-31')['all']['revenue'])
+        && $october()['totals'] === $preview['totals'], 'reopening updates live reports while preserving approved payroll');
+} else {
+    check(!$preview['approved_at'], 'legacy schema only supports payroll previews');
+}
+
+$insertOrder->execute([802, 1, 1, 'Ready', 500, 400, 0, null]);
+$pdo->beginTransaction();
+$localAuto = createLocalInvoiceForCompletedOrder($pdo, 802, 500);
+$editNote = tableColumnExists('invoices', 'auto_created') ? "notes = 'Changed', " : '';
+$pdo->prepare("UPDATE invoices SET {$editNote}status = 'overdue' WHERE id = ?")->execute([$localAuto['id']]);
+check(cancelAutoInvoicesForOrder($pdo, 802) === 1, 'edited overdue local auto invoice cancels on reopening');
+check(cancelAutoInvoicesForOrder($pdo, 801) === 0, 'manual documents survive reopening');
+$pdo->rollBack();
+$ready = searchOrdersList($pdo, '', null, 'Ready', 100, 0, true);
+check($ready['total'] > 0 && array_unique(array_column($ready['orders'], 'status')) === ['Ready'], 'Ready filter excludes Issued');
 
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} integration check(s) failed\n");

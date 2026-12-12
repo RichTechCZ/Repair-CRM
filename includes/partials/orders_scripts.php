@@ -322,10 +322,13 @@ $(document).ready(function() {
     <?php if (!empty($open_new_order_modal)): ?>
     showBsModal('newOrderModal');
     <?php endif; ?>
+<?php endif; ?>
+<?php if (isset($_GET['new_order']) || isset($_GET['created_order_id']) || isset($_GET['customer_id'])): ?>
     if (window.history && typeof window.history.replaceState === 'function') {
         try {
             const cleanUrl = new URL(window.location.href);
             cleanUrl.searchParams.delete('new_order');
+            cleanUrl.searchParams.delete('created_order_id');
             cleanUrl.searchParams.delete('customer_id');
             window.history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
         } catch (e) { /* ignore */ }

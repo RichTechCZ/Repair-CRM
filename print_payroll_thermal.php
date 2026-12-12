@@ -137,6 +137,7 @@ $backUrl = 'reports.php?tab=individual_stats&tech_id=' . $techId
     </div>
 
     <div class="doc-title"><?php echo $h(__('payroll_statement')); ?></div>
+    <div><?php echo $h($payroll['approved_at'] ? __('payroll_approved') . ' · ' . $payroll['approved_at'] : __('payroll_preview')); ?></div>
     <div class="doc-number"><?php echo $h($periodLabel); ?></div>
 
     <div class="section">
@@ -146,7 +147,7 @@ $backUrl = 'reports.php?tab=individual_stats&tech_id=' . $techId
         </div>
         <div class="row">
             <span class="label"><?php echo $h(__('engineer_rate_label')); ?>:</span>
-            <span><?php echo $h(rtrim(rtrim(number_format($rate, 2, ',', ' '), '0'), ',') . ' %'); ?></span>
+            <span><?php echo $rate === null ? '—' : $h(rtrim(rtrim(number_format($rate, 2, ',', ' '), '0'), ',') . ' %'); ?></span>
         </div>
         <div class="row">
             <span class="label"><?php echo $h(__('repaired_count')); ?>:</span>

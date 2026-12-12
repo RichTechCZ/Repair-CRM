@@ -24,6 +24,101 @@ function crmOrderItemCostSql(): string
     return 'SUM(oi.quantity * COALESCE(' . $snapshot . 'i.cost_price, oi.price, 0))';
 }
 
+function crmPayrollAvailable(): bool
+{
+    return tableColumnExists('payroll_periods', 'id') && tableColumnExists('payroll_lines', 'order_id');
+}
+
+/** Live reports follow the current invoice and handover. Approved payroll is read separately for reprints. */
+function crmFinanceRows(PDO $pdo, string $start, string $end, ?int $techId, bool $details = false): array
+{
+    $liveScope = $techId === null ? '' : ' AND o.technician_id = ?';
+    $params = $techId === null ? [$start, $end] : [$start, $end, $techId];
+    $columns = $details ? ', info.device_brand, info.device_model, c.first_name AS customer_first_name,
+        c.last_name AS customer_last_name, c.company AS customer_company' : '';
+    $joins = $details ? 'LEFT JOIN orders info ON info.id = f.id AND info.technician_id = f.technician_id
+        LEFT JOIN customers c ON c.id = info.customer_id' : '';
+    $snapshots = crmPayrollAvailable();
+    $payrollJoins = $snapshots ? 'LEFT JOIN payroll_lines frozen ON frozen.order_id = o.id
+            LEFT JOIN payroll_periods p ON p.id = frozen.period_id AND p.technician_id = o.technician_id' : '';
+    $periodId = $snapshots ? 'frozen.period_id' : 'NULL';
+    $rate = $snapshots ? 'p.engineer_rate, ' : '';
+    $cost = $snapshots ? 'frozen.inventory_cost, ' : '';
+    $sql = "
+        WITH ranked_invoices AS (
+            SELECT order_id, total_amount, CASE WHEN status = 'paid' THEN payment_date END AS paid_at,
+                ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY date_issue DESC, id DESC) AS position_in_order
+            FROM invoices
+            WHERE (invoice_type IS NULL OR invoice_type <> 'credit_note') AND status <> 'cancelled'
+        ), parts AS (
+            SELECT oi.order_id, " . crmOrderItemCostSql() . " AS inventory_cost
+            FROM order_items oi LEFT JOIN inventory i ON i.id = oi.inventory_id
+            GROUP BY oi.order_id
+        ), finance AS (
+            SELECT o.id, o.technician_id,
+                o.device_type, $periodId AS period_id,
+                COALESCE({$rate}t.engineer_rate, 50) AS engineer_rate,
+                COALESCE(inv.total_amount, o.final_cost, o.estimated_cost, 0) AS customer_total,
+                COALESCE(o.extra_expenses, 0) AS extra_expenses, COALESCE({$cost}parts.inventory_cost, 0) AS inventory_cost,
+                COALESCE(inv.paid_at, DATE(o.shipping_date)) AS finance_date
+            FROM orders o
+            LEFT JOIN technicians t ON t.id = o.technician_id
+            LEFT JOIN ranked_invoices inv ON inv.order_id = o.id AND inv.position_in_order = 1
+            LEFT JOIN parts ON parts.order_id = o.id
+            $payrollJoins
+            WHERE o.status IN ('Issued','Collected')
+                AND COALESCE(inv.paid_at, DATE(o.shipping_date)) BETWEEN ? AND ? $liveScope
+        )
+        SELECT f.* $columns FROM finance f $joins ORDER BY f.finance_date, f.id";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/** Serialize approvals per technician. A stale preview must be reviewed again. */
+function crmApprovePayroll(PDO $pdo, int $techId, string $start, string $end, string $previewHash): void
+{
+    if (($_SESSION['role'] ?? '') !== 'admin' || empty($_SESSION['user_id']) || !crmPayrollAvailable() || $end >= date('Y-m-d')) {
+        throw new RuntimeException(__('unauthorized'));
+    }
+    $pdo->beginTransaction();
+    try {
+        $lock = $pdo->prepare('SELECT id FROM technicians WHERE id = ? FOR UPDATE');
+        $lock->execute([$techId]);
+        if (!$lock->fetchColumn()) {
+            throw new RuntimeException(__('not_found'));
+        }
+        $payroll = crmGetTechnicianPayroll($pdo, $techId, $start, $end);
+        if ($payroll['approved_at']) {
+            $pdo->rollBack();
+            return;
+        }
+        if ($payroll['overlaps'] || !$payroll['orders'] || !hash_equals(crmPayrollHash($payroll), $previewHash)) {
+            throw new RuntimeException(__('update_error'));
+        }
+        $pdo->prepare('INSERT INTO payroll_periods (technician_id, start_date, end_date, engineer_rate, approved_by)
+            VALUES (?, ?, ?, ?, ?)')->execute([$techId, $start, $end, $payroll['rate'], $_SESSION['user_id']]);
+        $periodId = $pdo->lastInsertId();
+        $insert = $pdo->prepare('INSERT INTO payroll_lines (order_id, period_id, finance_date, device_type,
+            customer_total, inventory_cost, extra_expenses) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        foreach ($payroll['orders'] as $line) {
+            $insert->execute([$line['id'], $periodId, $line['finance_date'], $line['device_type'],
+                $line['customer_total'], $line['parts_cost'], $line['extra_expenses']]);
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+function crmPayrollHash(array $payroll): string
+{
+    return hash('sha256', json_encode($payroll, JSON_THROW_ON_ERROR));
+}
+
 function crmEmptyDetailedStats(float $engineerRate = 50.0): array
 {
     return [
@@ -65,12 +160,6 @@ function crmFinalizeDetailedStats(array $stats): array
  */
 function getDetailedStatsBatch(PDO $pdo, string $start, string $end, ?int $scopeTechnicianId = null): array
 {
-    static $cache = [];
-    $cacheKey = spl_object_id($pdo) . '|' . $start . '|' . $end . '|' . (string)($scopeTechnicianId ?? 'all');
-    if (isset($cache[$cacheKey])) {
-        return $cache[$cacheKey];
-    }
-
     $startAt = $start . ' 00:00:00';
     $endAt = $end . ' 23:59:59';
 
@@ -154,57 +243,12 @@ function getDetailedStatsBatch(PDO $pdo, string $start, string $end, ?int $scope
         }
     }
 
-    $financeSql = "
-        SELECT
-            o.id,
-            o.technician_id,
-            o.device_type,
-            COALESCE(latest_invoice.total_amount, o.final_cost, o.estimated_cost, 0) AS customer_total,
-            COALESCE(o.extra_expenses, 0) AS extra_expenses,
-            COALESCE(parts.inventory_cost, 0) AS inventory_cost
-        FROM orders o
-        LEFT JOIN (
-            SELECT
-                order_id,
-                CAST(
-                    SUBSTRING_INDEX(
-                        GROUP_CONCAT(
-                            CAST(total_amount AS CHAR)
-                            ORDER BY COALESCE(payment_date, date_issue, created_at) DESC, id DESC
-                            SEPARATOR ','
-                        ),
-                        ',',
-                        1
-                    ) AS DECIMAL(15,2)
-                ) AS total_amount,
-                MAX(CASE WHEN status = 'paid' THEN payment_date END) AS latest_payment_date
-            FROM invoices
-            WHERE (invoice_type IS NULL OR invoice_type != 'credit_note')
-              AND status <> 'cancelled'
-            GROUP BY order_id
-        ) latest_invoice ON latest_invoice.order_id = o.id
-        LEFT JOIN (
-            SELECT
-                oi.order_id,
-                " . crmOrderItemCostSql() . " AS inventory_cost
-            FROM order_items oi
-            LEFT JOIN inventory i ON i.id = oi.inventory_id
-            GROUP BY oi.order_id
-        ) parts ON parts.order_id = o.id
-        WHERE o.status IN ('Issued','Collected')
-          AND COALESCE(latest_invoice.latest_payment_date, DATE(o.shipping_date)) BETWEEN ? AND ?
-          " . ($scopeTechnicianId !== null ? 'AND o.technician_id = ?' : '') . "
-    ";
-    $financeStmt = $pdo->prepare($financeSql);
-    $financeParams = [$start, $end];
-    if ($scopeTechnicianId !== null) {
-        $financeParams[] = $scopeTechnicianId;
-    }
-    $financeStmt->execute($financeParams);
-
-    foreach ($financeStmt->fetchAll(PDO::FETCH_ASSOC) as $order) {
+    $financeRows = crmFinanceRows($pdo, $start, $end, $scopeTechnicianId);
+    $periodRates = [];
+    foreach ($financeRows as $order) {
         $technicianId = (int)($order['technician_id'] ?? 0);
-        $rate = $rates[$technicianId] ?? 50.0;
+        $rate = (float)$order['engineer_rate'];
+        $periodRates[$technicianId][(string)$rate] = true;
         if (!isset($byTechnician[$technicianId])) {
             $byTechnician[$technicianId] = crmEmptyDetailedStats($rate);
         }
@@ -242,11 +286,15 @@ function getDetailedStatsBatch(PDO $pdo, string $start, string $end, ?int $scope
     }
 
     foreach ($byTechnician as $technicianId => $stats) {
+        if (isset($periodRates[$technicianId])) {
+            $stats['engineer_rate'] = count($periodRates[$technicianId]) === 1
+                ? (float)array_key_first($periodRates[$technicianId]) : null;
+        }
         $byTechnician[$technicianId] = crmFinalizeDetailedStats($stats);
     }
     $all = crmFinalizeDetailedStats($all);
 
-    return $cache[$cacheKey] = [
+    return [
         'all' => $all,
         'by_technician' => $byTechnician,
         'by_device_type' => $byDeviceType,
@@ -259,7 +307,7 @@ function getDetailedStatsBatch(PDO $pdo, string $start, string $end, ?int $scope
  */
 function getDetailedStats(PDO $pdo, string $start, string $end, $tech_id = null): array
 {
-    $batch = getDetailedStatsBatch($pdo, $start, $end);
+    $batch = getDetailedStatsBatch($pdo, $start, $end, $tech_id === null || $tech_id === '' ? null : (int)$tech_id);
     if ($tech_id === null || $tech_id === '') {
         return $batch['all'];
     }
@@ -275,7 +323,7 @@ function getDetailedStats(PDO $pdo, string $start, string $end, $tech_id = null)
  *
  * @return array{
  *   technician: ?array{id:int,name:string},
- *   rate: float,
+ *   rate: ?float,
  *   orders: list<array{
  *     id:int,finance_date:?string,device:string,customer_total:float,
  *     parts_cost:float,extra_expenses:float,net_profit:float,earnings:float
@@ -298,56 +346,35 @@ function crmGetTechnicianPayroll(PDO $pdo, int $technicianId, string $start, str
         $rate = (float)($techRow['engineer_rate'] ?? 50.0);
     }
 
-    $sql = "
-        SELECT
-            o.id,
-            o.device_brand,
-            o.device_model,
-            c.first_name AS customer_first_name,
-            c.last_name AS customer_last_name,
-            c.company AS customer_company,
-            COALESCE(o.extra_expenses, 0) AS extra_expenses,
-            COALESCE(latest_invoice.total_amount, o.final_cost, o.estimated_cost, 0) AS customer_total,
-            COALESCE(parts.inventory_cost, 0) AS inventory_cost,
-            COALESCE(latest_invoice.latest_payment_date, DATE(o.shipping_date)) AS finance_date
-        FROM orders o
-        LEFT JOIN customers c ON c.id = o.customer_id
-        LEFT JOIN (
-            SELECT
-                order_id,
-                CAST(
-                    SUBSTRING_INDEX(
-                        GROUP_CONCAT(
-                            CAST(total_amount AS CHAR)
-                            ORDER BY COALESCE(payment_date, date_issue, created_at) DESC, id DESC
-                            SEPARATOR ','
-                        ),
-                        ',',
-                        1
-                    ) AS DECIMAL(15,2)
-                ) AS total_amount,
-                MAX(CASE WHEN status = 'paid' THEN payment_date END) AS latest_payment_date
-            FROM invoices
-            WHERE (invoice_type IS NULL OR invoice_type != 'credit_note')
-              AND status <> 'cancelled'
-            GROUP BY order_id
-        ) latest_invoice ON latest_invoice.order_id = o.id
-        LEFT JOIN (
-            SELECT
-                oi.order_id,
-                " . crmOrderItemCostSql() . " AS inventory_cost
-            FROM order_items oi
-            LEFT JOIN inventory i ON i.id = oi.inventory_id
-            GROUP BY oi.order_id
-        ) parts ON parts.order_id = o.id
-        WHERE o.technician_id = ?
-          AND o.status IN ('Issued','Collected')
-          AND COALESCE(latest_invoice.latest_payment_date, DATE(o.shipping_date)) BETWEEN ? AND ?
-        ORDER BY finance_date ASC, o.id ASC
-    ";
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute([$technicianId, $start, $end]);
+    $periods = [];
+    if (crmPayrollAvailable()) {
+        $period = $pdo->prepare('SELECT id, start_date, end_date, approved_at, engineer_rate FROM payroll_periods
+            WHERE technician_id = ? AND start_date <= ? AND end_date >= ? ORDER BY start_date');
+        $period->execute([$technicianId, $end, $start]);
+        $periods = $period->fetchAll(PDO::FETCH_ASSOC);
+    }
+    $approved = count($periods) === 1 && $periods[0]['start_date'] === $start && $periods[0]['end_date'] === $end;
+    if ($approved) {
+        $rate = (float)$periods[0]['engineer_rate'];
+        $snapshot = $pdo->prepare('SELECT l.*, l.order_id AS id, p.engineer_rate,
+                info.device_brand, info.device_model, c.first_name AS customer_first_name,
+                c.last_name AS customer_last_name, c.company AS customer_company
+            FROM payroll_lines l JOIN payroll_periods p ON p.id = l.period_id
+            LEFT JOIN orders info ON info.id = l.order_id AND info.technician_id = p.technician_id
+            LEFT JOIN customers c ON c.id = info.customer_id
+            WHERE l.period_id = ? AND p.technician_id = ? ORDER BY l.finance_date, l.order_id');
+        $snapshot->execute([$periods[0]['id'], $technicianId]);
+        $rows = $snapshot->fetchAll(PDO::FETCH_ASSOC);
+    } else {
+        $rows = crmFinanceRows($pdo, $start, $end, $technicianId, true);
+        $lineRates = array_unique(array_column($rows, 'engineer_rate'));
+        if ($lineRates) {
+            $rate = count($lineRates) === 1 ? (float)reset($lineRates) : null;
+        }
+    }
 
+    // A reissued order can move to another live period but can only be approved once.
+    $alreadyApproved = !$approved && (bool)array_filter(array_column($rows, 'period_id'));
     $orders = [];
     $totals = [
         'count' => 0,
@@ -359,17 +386,19 @@ function crmGetTechnicianPayroll(PDO $pdo, int $technicianId, string $start, str
         'sc_income' => 0.0,
     ];
 
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+    foreach ($rows as $row) {
         $customerTotal = (float)($row['customer_total'] ?? 0);
         $partsCost = (float)($row['inventory_cost'] ?? 0);
         $extra = (float)($row['extra_expenses'] ?? 0);
         $net = $customerTotal - $partsCost - $extra;
-        $earn = max(0.0, $customerTotal - $partsCost - $extra) * ($rate / 100);
+        $earn = max(0.0, $customerTotal - $partsCost - $extra) * ((float)$row['engineer_rate'] / 100);
         $device = trim((string)($row['device_brand'] ?? '') . ' ' . (string)($row['device_model'] ?? ''));
 
         $orders[] = [
             'id' => (int)$row['id'],
             'finance_date' => $row['finance_date'] ?? null,
+            'device_type' => $row['device_type'] ?? 'Other',
+            'rate' => (float)$row['engineer_rate'],
             'device' => $device,
             'customer' => trim((string)($row['customer_company'] ?? '')) !== ''
                 ? (string)$row['customer_company']
@@ -391,9 +420,13 @@ function crmGetTechnicianPayroll(PDO $pdo, int $technicianId, string $start, str
     $totals['sc_income'] = $totals['net_profit'] - $totals['earnings'];
 
     return [
+        'start_date' => $start,
+        'end_date' => $end,
         'technician' => $techRow
             ? ['id' => (int)$techRow['id'], 'name' => $techName ?? '']
             : null,
+        'approved_at' => $approved ? $periods[0]['approved_at'] : null,
+        'overlaps' => (bool)$periods || $alreadyApproved,
         'rate' => $rate,
         'orders' => $orders,
         'totals' => $totals,

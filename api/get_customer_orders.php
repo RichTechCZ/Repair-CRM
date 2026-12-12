@@ -254,7 +254,7 @@ try {
                 array_push($params, ...($orderIds ?: [0]));
                 $sql .= " AND id = (SELECT i.id FROM invoices i WHERE i.customer_id = invoices.customer_id AND i.order_id = invoices.order_id
                      AND i.status <> 'cancelled' AND COALESCE(i.invoice_type,'invoice') <> 'credit_note'
-                     ORDER BY COALESCE(i.payment_date,i.date_issue,i.created_at) DESC,i.id DESC LIMIT 1)";
+                     ORDER BY i.date_issue DESC,i.id DESC LIMIT 1)";
             }
             $sql .= ' ORDER BY COALESCE(payment_date,date_issue,created_at) DESC,id DESC';
             if ($mode === 'invoices') {

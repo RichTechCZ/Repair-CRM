@@ -243,42 +243,35 @@ Repair-CRM/
 
 ## Updates
 
-From **Settings → Updates**, open **Deploy in GitHub**. Run the workflow on
-`main` after Quality passes. The tab shows the running commit, GitHub commit,
-last deployment and migration status. GitHub requires write access to run the
-workflow.
+As a system administrator, open **Settings → Updates**. When the latest
+GitHub `main` commit has passed Quality, select **Update**. CRM queues the
+exact revision and shows the installation status. A local update worker
+does the deployment while its computer is online.
 
-The workflow packages the tested commit, stages it over SSH, runs
-`php run_migrations.php`, checks the candidate, and atomically switches
-`current`. It verifies the live health response and expected revision. If that
-verification fails, it restores the previous link. Migrations remain applied
-through a code rollback and must remain compatible with the previous release.
+The worker fetches the tested commit from GitHub and transfers the changes
+over FTPS. It stages and verifies files, preserves the active directory and
+its data, and restores the previous files if the live release fails
+verification. A later attempt recovers an interrupted deployment.
 
-### First-time hosting setup
+### One-time worker setup
 
-- Configure a Linux deploy account with SSH, PHP CLI with `pdo_mysql`, Bash,
-  GNU coreutils, tar, flock and curl. Point the site's document root at
-  `<deploy-root>/current` and seed that symlink with the currently running
-  release. The web server must follow the symlink and serve the new target
-  immediately after it changes.
-- Create private `releases`, `logs` and `shared` directories under
-  `<deploy-root>`. Put the production runtime configuration in `shared/.env`
-  and migration credentials (`DB_MIGRATION_USER` and `DB_MIGRATION_PASS`) in
-  `shared/migrations.env`, readable by the deploy account only. Keep persistent
-  uploads in `shared/uploads`. If used, persist `shared/temp` and
-  `shared/backup_db` too. The deploy account needs write access to the deployment
-  root and read access to runtime configuration. PHP must be able to read the
-  runtime config and write shared uploads. Preserve the existing data encryption
-  key, permissions, and web access rules when moving shared files.
-- In the GitHub `production` environment, restrict deployment to `main`. Set
-  `CRM_DEPLOY_HOST`, `CRM_DEPLOY_PORT` (optional), `CRM_DEPLOY_USER` and
-  `CRM_DEPLOY_ROOT` as variables. Set `CRM_DEPLOY_KEY` and
-  `CRM_DEPLOY_KNOWN_HOSTS` as secrets. Set the known-hosts line from a verified
-  host key. The workflow uses `https://app.servis.expert/health.php` to verify
-  activation.
-- Read migration diagnostics in `<deploy-root>/logs`. Keep the previous release
-  for rollback. Retire inactive releases according to the host's retention
-  policy.
+1. On the computer with FTPS access, run
+   `python .github/scripts/update-worker.py --init`. The token stays in
+   `~/.crm-update-worker/worker.token`. Put the printed
+   `CRM_UPDATE_WORKER_TOKEN_HASH` line in the active CRM `.env`.
+2. For the first installation of the Update button, the operator can deploy
+   the tested GitHub revision with
+   `python .github/scripts/update-worker.py --credentials "C:/path/ftp.md" --bootstrap COMMIT`.
+3. Run `python .github/scripts/update-worker.py --credentials "C:/path/ftp.md" --watch`
+   on one computer or configure it to start in Windows Task Scheduler.
+   The worker log is in `~/.crm-update-worker/worker.log`.
+
+Keep the FTPS credentials file and worker token local. GitHub hosts the
+source and Quality results. The production Apache router under `/app`
+denies web access to the active release directory and the staging area.
+Releases with schema changes use the separate CLI migration path with a
+migration account. The manual SSH workflow remains available for
+installations with shell access.
 
 ## License
 

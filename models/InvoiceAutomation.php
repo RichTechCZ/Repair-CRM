@@ -61,11 +61,14 @@ function createLocalInvoiceForCompletedOrder(PDO $pdo, int $orderId, $finalCost 
     $today = date('Y-m-d');
     $due = date('Y-m-d', strtotime('+14 days'));
 
+    $hasOrigin = tableColumnExists('invoices', 'auto_created');
+    $originColumn = $hasOrigin ? ', auto_created' : '';
+    $originValue = $hasOrigin ? ', 1' : '';
     $insert = $pdo->prepare("
         INSERT INTO invoices (
             invoice_number, variable_symbol, customer_id, order_id, date_issue, date_tax, date_due,
-            total_amount, vat_amount, is_vat_payer, status, payment_method, currency, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued', 'bank_transfer', ?, ?)
+            total_amount, vat_amount, is_vat_payer, status, payment_method, currency, notes$originColumn
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issued', 'bank_transfer', ?, ?$originValue)
     ");
     $insert->execute([
         $invoiceNumber,
@@ -100,15 +103,19 @@ function createLocalInvoiceForCompletedOrder(PDO $pdo, int $orderId, $finalCost 
  * Called when an order leaves a "repaired" state (Ready/Issued) — e.g. reverted
  * to In Repair or moved to an unrepaired terminal status — so that a stale
  * invoice does not remain issued for a job that is back in progress or aborted.
- * Only invoices created by the automation (notes start with "Auto-created") and
+ * Only invoices marked by the automation and
  * not yet paid are touched; manually created or paid invoices are preserved.
  */
 function cancelAutoInvoicesForOrder(PDO $pdo, int $orderId): int {
+    $origin = tableColumnExists('invoices', 'auto_created')
+        ? 'auto_created = 1'
+        : "BINARY notes = CONCAT('Auto-created from order #', order_id)";
     $stmt = $pdo->prepare(
         "SELECT id FROM invoices
          WHERE order_id = ?
-           AND status IN ('issued', 'draft')
-           AND notes LIKE 'Auto-created%'
+           AND status IN ('issued', 'draft', 'overdue')
+           AND $origin AND payment_date IS NULL
+           AND (invoice_type IS NULL OR invoice_type <> 'credit_note')
          FOR UPDATE"
     );
     $stmt->execute([$orderId]);

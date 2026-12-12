@@ -8,7 +8,9 @@ require_once __DIR__ . '/env_loader.php';
 require_once __DIR__ . '/request_security.php';
 require_once __DIR__ . '/content_security_policy.php';
 require_once __DIR__ . '/sensitive_data.php';
-loadEnv(__DIR__ . '/../.env');
+if (PHP_SAPI !== 'cli' || !defined('CRM_ISOLATED_TEST')) {
+    loadEnv(__DIR__ . '/../.env');
+}
 crmStartContentSecurityPolicy();
 
 function crmConfigurationFailure(string $logMessage, string $publicMessage = 'Internal Server Error'): void

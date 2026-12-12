@@ -11,14 +11,15 @@ $start_date = (string)($_GET['start_date'] ?? $defaultStartDate);
 $end_date = (string)($_GET['end_date'] ?? $defaultEndDate);
 $startDateObject = DateTimeImmutable::createFromFormat('!Y-m-d', $start_date);
 $endDateObject = DateTimeImmutable::createFromFormat('!Y-m-d', $end_date);
-if (
+$invalidPeriod = (
     $startDateObject === false ||
     $endDateObject === false ||
     $startDateObject->format('Y-m-d') !== $start_date ||
     $endDateObject->format('Y-m-d') !== $end_date ||
     $endDateObject < $startDateObject ||
     $startDateObject->diff($endDateObject)->days > 366
-) {
+);
+if ($invalidPeriod) {
     $start_date = $defaultStartDate;
     $end_date = $defaultEndDate;
 }
@@ -34,10 +35,24 @@ $is_tech = ($_SESSION['role'] ?? '') == 'technician';
 // If technician, force them to see only their own stats and only the individual tab
 if (!$is_admin && $is_tech) {
     $active_tab = 'individual_stats';
-    $selected_tech_id = $_SESSION['tech_id'];
+    $selected_tech_id = (int)($_SESSION['tech_id'] ?? 0);
 }
 
-$reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date);
+$approvalError = null;
+$isSystemAdmin = ($_SESSION['role'] ?? '') === 'admin';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        if (!$isSystemAdmin || $invalidPeriod || !$selected_tech_id || $active_tab !== 'individual_stats'
+            || !validateCsrfToken($_POST['csrf_token'] ?? '')) {
+            throw new RuntimeException(__('unauthorized'));
+        }
+        crmApprovePayroll($pdo, (int)$selected_tech_id, $start_date, $end_date, (string)($_POST['preview_hash'] ?? ''));
+    } catch (Throwable $e) {
+        error_log('Payroll approval failed: ' . $e->getMessage());
+        $approvalError = __('update_error');
+    }
+}
+$reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date, $is_admin ? null : (int)$selected_tech_id);
 ?>
 
 <div class="container-fluid">
@@ -179,7 +194,7 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date);
                             <td class="text-end text-muted small" data-label="<?php echo e(__('expenses_label')); ?>"><?php echo $s['expenses'] > 0 ? '-'.formatMoney($s['expenses']) : '—'; ?></td>
                             <td class="text-end fw-bold text-primary" data-label="<?php echo e(__('earned')); ?>"><?php echo formatMoney($s['earnings']); ?></td>
                             <td class="text-end text-success fw-bold" data-label="<?php echo e(__('sc_income')); ?>"><?php echo formatMoney($s['sc_income']); ?></td>
-                            <td class="text-center" data-label="%"><span class="status-pill status-pill--closed"><?php echo e((string)$s['engineer_rate']); ?>%</span></td>
+                            <td class="text-center" data-label="%"><span class="status-pill status-pill--closed"><?php echo $s['engineer_rate'] === null ? '—' : e($s['engineer_rate']) . '%'; ?></span></td>
                             <td class="text-end pe-3" data-label="">
                                 <?php if ($tid > 0): ?>
                                 <button type="button"
@@ -307,8 +322,12 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date);
             <?php endif; ?>
 
             <?php if ($selected_tech_id): 
+                $payroll = crmGetTechnicianPayroll($pdo, (int)$selected_tech_id, $start_date, $end_date);
                 $is = $reportStatsBatch['by_technician'][(int)$selected_tech_id]
                     ?? crmEmptyDetailedStats($reportStatsBatch['rates'][(int)$selected_tech_id] ?? 50.0);
+                $is['earnings'] = $payroll['totals']['earnings'];
+                $is['sc_income'] = $payroll['totals']['sc_income'];
+                $is['engineer_rate'] = $payroll['rate'];
                 $individualPayrollUrl = 'print_payroll_thermal.php?tech_id=' . (int)$selected_tech_id
                     . '&start_date=' . rawurlencode($start_date)
                     . '&end_date=' . rawurlencode($end_date);
@@ -323,7 +342,21 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date);
                 $individualPayrollTitle = __('payroll_statement')
                     . ($individualTechName !== '' ? ' — ' . $individualTechName : '');
             ?>
-                <div class="d-flex flex-wrap justify-content-end gap-2 mb-3">
+                <?php if ($approvalError): ?>
+                    <div class="alert alert-danger" role="alert"><?php echo e($approvalError); ?></div>
+                <?php endif; ?>
+                <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 mb-3">
+                    <span class="me-auto">
+                        <?php echo e($payroll['approved_at'] ? __('payroll_approved') . ' · ' . $payroll['approved_at']
+                            : ($payroll['overlaps'] ? __('payroll_overlap') : __('payroll_preview'))); ?>
+                    </span>
+                    <?php if ($isSystemAdmin && crmPayrollAvailable() && !$payroll['overlaps'] && $payroll['orders'] && $end_date < date('Y-m-d')): ?>
+                        <form method="post" data-confirm="<?php echo e(__('confirm_payroll')); ?>">
+                            <?php echo csrfField(); ?>
+                            <input type="hidden" name="preview_hash" value="<?php echo e(crmPayrollHash($payroll)); ?>">
+                            <button type="submit" class="btn btn-sm btn-primary"><?php echo e(__('approve_payroll')); ?></button>
+                        </form>
+                    <?php endif; ?>
                     <button type="button"
                             class="btn btn-sm btn-outline-primary"
                             data-crm-action="open-preview"
@@ -347,7 +380,7 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date);
                     </div>
                     <div class="col-md-3">
                         <div class="card p-3 border shadow-none text-center">
-                            <div class="small text-muted mb-1"><?php echo __('engineer_earnings'); ?> <span class="status-pill status-pill--closed"><?php echo e((string)$is['engineer_rate']); ?>%</span></div>
+                            <div class="small text-muted mb-1"><?php echo __('engineer_earnings'); ?> <span class="status-pill status-pill--closed"><?php echo $is['engineer_rate'] === null ? '—' : e($is['engineer_rate']) . '%'; ?></span></div>
                             <h3 class="mb-0 text-primary"><?php echo formatMoney($is['earnings']); ?></h3>
                         </div>
                     </div>
@@ -380,7 +413,6 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date);
                             <?php
                             $current_url = urlencode($_SERVER['REQUEST_URI']);
                             // Same query and formulas as the summary cards and the 80 mm payroll print.
-                            $payroll = crmGetTechnicianPayroll($pdo, (int)$selected_tech_id, $start_date, $end_date);
                             foreach (array_reverse($payroll['orders']) as $r):
                             ?>
                             <tr>

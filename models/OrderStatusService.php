@@ -19,6 +19,27 @@ final class OrderStatusService
     /** @var list<string> */
     public const REASON_REQUIRED = ['Issued Without Repair', 'Repair Cancelled'];
 
+    /** Exclude joined customer fields and use the encrypted PIN before rendering the form. */
+    public static function formVersion(array $order): string
+    {
+        $fields = [
+            'id', 'customer_id', 'technician_id', 'status', 'order_type', 'priority',
+            'device_type', 'device_brand', 'device_model', 'serial_number', 'serial_number_2',
+            'appearance', 'pin_code', 'problem_description', 'technician_notes', 'cancellation_reason',
+            'estimated_cost', 'final_cost', 'extra_expenses', 'shipping_method', 'shipping_tracking', 'shipping_date',
+        ];
+        $values = array_map(static fn($field) => $order[$field] ?? null, $fields);
+        return hash_hmac('sha256', serialize($values), session_id());
+    }
+
+    public static function assertFormCurrent(array $order, $version): void
+    {
+        // Legacy API clients do not submit a form version.
+        if ($version !== null && (!is_string($version) || !hash_equals(self::formVersion($order), $version))) {
+            throw new RuntimeException(__('order_changed_reload'));
+        }
+    }
+
     public static function isTerminal(string $canonicalStatus): bool
     {
         return in_array($canonicalStatus, self::TERMINAL_STATUSES, true);
@@ -165,7 +186,7 @@ final class OrderStatusService
         if (!self::issuedRequiresFinalCost($orderType, $shippingMethod)) {
             return;
         }
-        if ($finalCost === null || $finalCost === '' || (float)$finalCost <= 0) {
+        if ($finalCost === null || $finalCost === '' || !is_finite((float)$finalCost) || round((float)$finalCost, 2) <= 0) {
             throw new Exception(__('required_final_cost_for_issue'));
         }
     }
@@ -360,15 +381,24 @@ final class OrderStatusService
     ) {
         $syncResult = null;
         if ($invoiceToSync) {
-            $syncResult = syncInvoiceToMyInvoice($pdo, $invoiceToSync);
+            try {
+                $syncResult = syncInvoiceToMyInvoice($pdo, $invoiceToSync);
+            } catch (Throwable $e) {
+                error_log('Post-commit invoice sync failed: ' . $e->getMessage());
+                $syncResult = ['success' => false, 'error' => __('update_error')];
+            }
         }
 
         if ($notifyAdmin && $oldStatus !== $newStatus) {
-            sendOrderStatusAdminNotification(
-                $orderId,
-                canonicalOrderStatus($newStatus),
-                $finalCost
-            );
+            try {
+                sendOrderStatusAdminNotification(
+                    $orderId,
+                    canonicalOrderStatus($newStatus),
+                    $finalCost
+                );
+            } catch (Throwable $e) {
+                error_log('Post-commit notification failed: ' . $e->getMessage());
+            }
         }
 
         return $syncResult;
@@ -390,25 +420,29 @@ final class OrderStatusService
             return;
         }
 
-        $tech = $pdo->prepare('SELECT telegram_id FROM technicians WHERE id = ? AND is_active = 1');
-        $tech->execute([$next]);
-        $techTelegram = $tech->fetchColumn();
-        if (!$techTelegram) {
-            return;
-        }
+        try {
+            $tech = $pdo->prepare('SELECT telegram_id FROM technicians WHERE id = ? AND is_active = 1');
+            $tech->execute([$next]);
+            $techTelegram = $tech->fetchColumn();
+            if (!$techTelegram) {
+                return;
+            }
 
-        // Configured origin, never the request Host header (empty in Telegram/CLI runs).
-        $link = crmPublicBaseUrl() . '/view_order.php?id=' . $orderId;
-        $msg = sprintf(__('tg_new_order'), $orderId) . "\n";
-        $msg .= sprintf(
-            __('tg_device'),
-            telegramHtml(trim(($orderSnapshot['device_brand'] ?? '') . ' ' . ($orderSnapshot['device_model'] ?? '')))
-        ) . "\n";
-        $msg .= sprintf(
-            __('tg_problem'),
-            telegramHtml(mb_substr((string)($orderSnapshot['problem_description'] ?? ''), 0, 100))
-        ) . "\n";
-        $msg .= sprintf(__('tg_open_link'), telegramHtml($link));
-        sendTelegramNotification($techTelegram, $msg);
+            // Configured origin, never the request Host header (empty in Telegram/CLI runs).
+            $link = crmPublicBaseUrl() . '/view_order.php?id=' . $orderId;
+            $msg = sprintf(__('tg_new_order'), $orderId) . "\n";
+            $msg .= sprintf(
+                __('tg_device'),
+                telegramHtml(trim(($orderSnapshot['device_brand'] ?? '') . ' ' . ($orderSnapshot['device_model'] ?? '')))
+            ) . "\n";
+            $msg .= sprintf(
+                __('tg_problem'),
+                telegramHtml(mb_substr((string)($orderSnapshot['problem_description'] ?? ''), 0, 100))
+            ) . "\n";
+            $msg .= sprintf(__('tg_open_link'), telegramHtml($link));
+            sendTelegramNotification($techTelegram, $msg);
+        } catch (Throwable $e) {
+            error_log('Post-commit notification failed: ' . $e->getMessage());
+        }
     }
 }

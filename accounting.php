@@ -87,7 +87,9 @@ $invoice_total_amount = 0.0;
 foreach ($invoice_stats as $row) {
     $stats_by_status[$row['status']] = $row;
     $invoice_total_count += (int)$row['count'];
-    $invoice_total_amount += (float)$row['total'];
+    if ($row['status'] !== 'cancelled') {
+        $invoice_total_amount += (float)$row['total'];
+    }
 }
 $metric_order = ['paid', 'issued', 'overdue', 'draft', 'cancelled'];
 $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
@@ -102,6 +104,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                 <?php echo e(__('invoices_list')); ?>:
                 <strong class="financial-number"><?php echo (int)$invoice_total_count; ?></strong>
                 ·
+                <?php echo e(__('active_invoice_amount')); ?>
                 <span class="financial-number"><?php echo number_format($invoice_total_amount, 2, '.', ' '); ?> Kč</span>
             </p>
         </div>
@@ -1010,6 +1013,10 @@ window.showNewInvoiceModal = showNewInvoiceModal;
 window.addInvItem = addInvItem;
 window.calcTotals = calcTotals;
 window.editInvoice = editInvoice;
+const requestedInvoice = Number(new URLSearchParams(location.search).get('edit_invoice'));
+if (Number.isSafeInteger(requestedInvoice) && requestedInvoice > 0) {
+    document.addEventListener('DOMContentLoaded', () => editInvoice(requestedInvoice));
+}
 window.loadFromOrder = loadFromOrder;
 window.deleteInvoice = deleteInvoice;
 window.createCreditNote = createCreditNote;

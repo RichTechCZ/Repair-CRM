@@ -33,7 +33,7 @@ if ($raw_shipping_date !== '') {
 try {
     $pdo->beginTransaction();
 
-    $stmt = $pdo->prepare('SELECT status, shipping_method, shipping_date FROM orders WHERE id = ? FOR UPDATE');
+    $stmt = $pdo->prepare('SELECT * FROM orders WHERE id = ? FOR UPDATE');
     $stmt->execute([$order_id]);
     $order = $stmt->fetch(PDO::FETCH_ASSOC);
     if (!$order) {
@@ -43,6 +43,7 @@ try {
         throw new Exception(__('access_denied_msg'));
     }
 
+    OrderStatusService::assertFormCurrent($order, $_POST['order_version'] ?? null);
     $canonical = canonicalOrderStatus((string)$order['status']);
 
     if ($canonical === 'Issued' && $shipping_date === null) {
@@ -57,14 +58,11 @@ try {
         OrderStatusService::assertClosedOrderEditable($canonical, hasPermission('admin_access'));
     }
 
-    if ($canonical === 'Issued') {
-        // An issued order must keep a handover method and the shipping_date that places it
-        // in a finance period; clearing either would silently drop it from revenue and payroll.
-        if (!OrderStatusService::issuedShippingSatisfied($shipping_method !== '' ? $shipping_method : null)) {
-            throw new Exception(__('required_for_issue'));
-        }
+    if ($methodChanged) {
+        OrderStatusService::assertIssuedRequirements(
+            $canonical, $order['final_cost'], $shipping_method, true, $order['order_type']
+        );
     }
-
     $pdo->prepare('UPDATE orders SET shipping_method = ?, shipping_tracking = ?, shipping_date = ? WHERE id = ?')
         ->execute([
             $shipping_method !== '' ? $shipping_method : null,

@@ -8,6 +8,12 @@ Root AGENTS.md -> includes/AGENTS.md
 
 ## Local Contracts
 
+- Before migration 011, payroll is preview-only. Approval requires both snapshot tables.
+
+- crmFinanceRows() supplies summary and payroll from the same invoice and date. crmApprovePayroll() locks the technician, checks the preview hash, refuses overlapping periods and freezes the rate and per-order amounts. Only role=admin approves a past period. Exact approved statements read the frozen lines. Live revenue follows current handovers and invoices, using the approved rate and cost for existing lines.
+- Orders uses filter=progress for the grouped active stages. Named statuses including Ready filter individual stages. Use crmBrandOptions() in all order editors.
+- CLI integration fixtures define CRM_ISOLATED_TEST and CRM_STATELESS before config to bypass local .env and session writes.
+
 - Customer card loading controls and financial error states use Russian and Czech translations.
 - Reusable components and configuration.
 - `api_bootstrap.php` — shared API guards (`api_bootstrap`, `api_json_exit`, `api_exception_exit`).
@@ -28,6 +34,7 @@ Root AGENTS.md -> includes/AGENTS.md
 - `request_security.php` — pure HTTPS-request detection; proxy headers are considered only when `CRM_TRUST_PROXY_HTTPS=1` is explicitly configured.
 - `upload_security.php` — the only order-attachment storage policy. It detects MIME server-side, assigns the extension, enforces 10-file and per-media size limits, writes random names, and protects `uploads/` from script execution.
 - `migration_runner.php` owns numbered migration discovery, read-only registry queries and the CLI runner. `release_info.php` reads the installed commit marker and uses that registry for Settings and the health check.
+- `release_queue.php` stores one release job in `system_settings` under a row lock. It verifies the worker token using the configured SHA-256 verifier, leases job claims and exposes state without lease data to Settings users.
 - `qr_code.php` — self-hosted QR encoder (byte mode, versions 1–10; verified bit-exact against a reference encoder). Use `crmQrDataUri()` in documents. The shared footer contains one phone popover. PHP contact displays use `crmPhoneQrTrigger()` to retain display formatting while providing a dialable number. `api/qr.php` serves its image locally after authentication.
 - `upload_security.php` also owns `crmOrderAttachmentUrl()` (browser URL `api/media.php?id=`) and `crmResolveStoredUploadPath()`; never output raw `uploads/` paths.
 - `get_setting()` / `set_setting()` share a request cache loaded with one query (`crmSettingsCache()`); `set_setting()` updates it so a save is visible in the same request.
@@ -49,7 +56,7 @@ Root AGENTS.md -> includes/AGENTS.md
 | Key | Who gets it | Effect |
 |-----|-------------|--------|
 | session `role=admin` | `users` table login | All permissions true |
-| `admin_access` | tech_permissions | Full CRM; not technician-scoped |
+| `admin_access` | tech_permissions | Workshop orders, customers, reports and accounting. Dashboard remains personal. No system-admin payroll approval or release queueing. |
 | *(none for orders)* | every technician by default | View/edit **only** own orders via `technician_id` |
 | `edit_customers` | tech_permissions | Customers UI/API; techs stay customer-scoped |
 

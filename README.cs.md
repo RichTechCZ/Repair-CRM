@@ -189,12 +189,12 @@ Repair-CRM/
 
 ## Aktualizace
 
-V části **Nastavení → Aktualizace** otevřete **Nasazení v GitHubu** a spusťte
-workflow pro větev `main`, jakmile projdou kontroly Quality. GitHub Actions
-spustí migrace před přepnutím webu a ověří nasazený commit. Stav release a
-migrací uvidíte po obnovení stránky Aktualizace.
+Správce spustí instalaci ověřené verze z GitHubu tlačítkem **Aktualizovat**
+v části **Nastavení → Aktualizace**. Nasazení zajišťuje místní agent s
+přístupem přes FTPS. Stav instalace se zobrazuje v CRM. Vydání se změnou
+schématu databáze vyžaduje samostatný postup migrace přes CLI.
 
-První konfigurace serveru a prostředí `production` je popsána v [README](README.md#updates).
+První konfigurace agenta je popsána v [README](README.md#updates).
 
 ## Licence
 

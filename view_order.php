@@ -48,6 +48,7 @@ if ($pageErrorMessage !== null) {
 if (!function_exists('crmDecryptDevicePinInRow')) {
     require_once __DIR__ . '/includes/sensitive_data.php';
 }
+$orderVersion = OrderStatusService::formVersion($order);
 crmDecryptDevicePinInRow($order);
 if (function_exists('crmSensitiveDataIsEncrypted') && crmSensitiveDataIsEncrypted((string)($order['pin_code'] ?? ''))) {
     error_log('view_order.php: refusing to render encrypted PIN ciphertext for order #' . (int)$id);
@@ -76,9 +77,12 @@ $techs = getActiveTechnicians();
 $status = canonicalOrderStatus($order['status'] ?? 'Accepted');
 $isClosedOrderLocked = OrderStatusService::isTerminal($status) && !hasPermission('admin_access');
 $show_shipping = $status === 'Issued';
+$existing_invoice = hasPermission('admin_access') ? crmOrderInvoice($pdo, (int)$id, true) : null;
+$invoiceDiffers = $existing_invoice && $existing_invoice['status'] !== 'cancelled'
+    && (float)$existing_invoice['total_amount'] !== (float)($order['final_cost'] ?? $order['estimated_cost'] ?? 0);
 $show_invoice = hasPermission('admin_access')
     && in_array($status, ['Ready', 'Issued'], true)
-    && (($order['final_cost'] ?? 0) > 0 || ($order['estimated_cost'] ?? 0) > 0);
+    && ($existing_invoice || ($order['final_cost'] ?? 0) > 0 || ($order['estimated_cost'] ?? 0) > 0);
 $created_label = date('d.m.Y H:i', strtotime($order['created_at']));
 
 // Fetch status log
@@ -434,6 +438,7 @@ foreach ($status_log as $log_row) {
             <div class="card-body">
                 <form id="statusForm" data-current-shipping="<?php echo e($order['shipping_method'] ?? ''); ?>" data-order-type="<?php echo e($order['order_type'] ?? ''); ?>">
                     <?php echo csrfField(); ?>
+                    <input type="hidden" name="order_version" value="<?php echo e($orderVersion); ?>">
                     <input type="hidden" name="order_id" value="<?php echo $order['id']; ?>">
                     <?php if (!$show_shipping): ?>
                         <div class="text-white-75 small mb-2"><?php echo __('shipping_only_when_issued'); ?></div>
@@ -495,9 +500,15 @@ foreach ($status_log as $log_row) {
                             </select>
                         </div>
                         <div class="mb-3">
+                            <?php if ($invoiceDiffers): ?>
+                                <div class="alert alert-warning small">
+                                    <?php echo e(__('invoice_total_differs')); ?>
+                                    <strong><?php echo e(formatMoney($existing_invoice['total_amount'])); ?></strong>
+                                </div>
+                            <?php endif; ?>
                             <label class="form-label"><?php echo __('work_cost'); ?></label>
                             <div class="input-group">
-                                <input type="number" name="final_cost" class="form-control" value="<?php echo e($order['final_cost'] ?? $order['estimated_cost']); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
+                                <input type="number" name="final_cost" class="form-control" min="0" step="0.01" value="<?php echo e($order['final_cost'] ?? $order['estimated_cost']); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
                                 <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
                             </div>
                         </div>
@@ -539,6 +550,7 @@ foreach ($status_log as $log_row) {
             </div>
             <div class="card-body">
                 <form id="shippingForm">
+                    <input type="hidden" name="order_version" value="<?php echo e($orderVersion); ?>">
                     <input type="hidden" name="order_id" value="<?php echo $order['id']; ?>">
                     <div class="mb-3">
                         <label class="form-label"><?php echo __('shipping_method'); ?></label>
@@ -577,28 +589,14 @@ foreach ($status_log as $log_row) {
 
         <!-- Express Invoice Block -->
         <?php if ($show_invoice): 
-            // Fetch existing invoice for this order (first one)
-            // The express form edits the order's regular invoice: never a credit note, and an active invoice
-            // is preferred over a cancelled one.
-            $stmt_inv = $pdo->prepare(
-                "SELECT * FROM invoices
-                 WHERE order_id = ? AND (invoice_type IS NULL OR invoice_type <> 'credit_note')
-                 ORDER BY (status = 'cancelled') ASC, created_at DESC, id DESC
-                 LIMIT 1"
-            );
-            $stmt_inv->execute([$id]);
-            $existing_invoice = $stmt_inv->fetch();
-            
-            // Fetch invoice item if exists
-            $invoice_item_name = __('repair_service') . ' #' . $order['id'];
+            $invoiceLines = [];
             if ($existing_invoice) {
-                $stmt_item = $pdo->prepare("SELECT item_name FROM invoice_items WHERE invoice_id = ? LIMIT 1");
+                $stmt_item = $pdo->prepare('SELECT item_name, quantity, unit, price, vat_rate FROM invoice_items WHERE invoice_id = ? ORDER BY id');
                 $stmt_item->execute([$existing_invoice['id']]);
-                $inv_item = $stmt_item->fetch();
-                if ($inv_item && !empty($inv_item['item_name'])) {
-                    $invoice_item_name = $inv_item['item_name'];
-                }
+                $invoiceLines = $stmt_item->fetchAll(PDO::FETCH_ASSOC);
             }
+            $invoice_item_name = $invoiceLines[0]['item_name'] ?? __('repair_service') . ' #' . $order['id'];
+            $needsFullEditor = count($invoiceLines) > 1 || ($invoiceLines && (float)$invoiceLines[0]['quantity'] !== 1.0);
         ?>
         <div class="card glass-card border-0 mb-4">
             <div class="card-header bg-transparent border-bottom-0 d-flex justify-content-between align-items-center">
@@ -608,7 +606,24 @@ foreach ($status_log as $log_row) {
                 <?php endif; ?>
             </div>
             <div class="card-body">
+                <?php if (!empty($existing_invoice['payment_date']) && $existing_invoice['status'] === 'paid'): ?>
+                    <p><?php echo e(__('paid_on') . ' ' . date('d.m.Y', strtotime($existing_invoice['payment_date']))); ?></p>
+                <?php endif; ?>
+                <?php if ($needsFullEditor): ?>
+                    <strong><?php echo e($existing_invoice['invoice_number']); ?></strong>
+                    <ul class="list-unstyled my-3">
+                        <?php foreach ($invoiceLines as $line): ?>
+                            <li><?php echo e($line['item_name'] . ' · ' . $line['quantity'] . ' ' . $line['unit'] . ' × '
+                                . formatMoney($line['price']) . ' · ' . $line['vat_rate'] . '%'); ?></li>
+                        <?php endforeach; ?>
+                    </ul>
+                    <p><?php echo e(formatMoney($existing_invoice['total_amount'])); ?></p>
+                    <a class="btn btn-outline-primary" href="accounting.php?edit_invoice=<?php echo (int)$existing_invoice['id']; ?>">
+                        <?php echo e(__('invoice_full_editor')); ?>
+                    </a>
+                <?php else: ?>
                 <form id="expressInvoiceForm">
+                    <input type="hidden" name="order_version" value="<?php echo e($orderVersion); ?>">
                     <input type="hidden" name="order_id" value="<?php echo $order['id']; ?>">
                     <input type="hidden" name="invoice_id" value="<?php echo $existing_invoice['id'] ?? ''; ?>">
                     
@@ -680,6 +695,7 @@ foreach ($status_log as $log_row) {
                         <?php endif; ?>
                     </div>
                 </form>
+                <?php endif; ?>
             </div>
         </div>
         <?php endif; ?>
@@ -880,6 +896,7 @@ foreach ($status_log as $log_row) {
     <div class="modal-dialog modal-xl">
         <div class="modal-content glass-card border-secondary text-white">
             <form id="editOrderFullForm">
+                <input type="hidden" name="order_version" value="<?php echo e($orderVersion); ?>">
                 <input type="hidden" name="order_id" value="<?php echo $order['id']; ?>">
                 <input type="hidden" name="csrf_token" value="<?php echo e(generateCsrfToken()); ?>">
                 <div class="modal-header border-secondary">
@@ -907,9 +924,7 @@ foreach ($status_log as $log_row) {
                         <div class="col-md-4">
                             <label class="form-label"><?php echo __('brand'); ?></label>
                             <select name="device_brand" class="form-select select2-tags-modal">
-                                <?php foreach(getDeviceBrands() as $brand): ?>
-                                    <option value="<?php echo $brand; ?>" <?php echo ($brand == $order['device_brand']) ? 'selected' : ''; ?>><?php echo $brand; ?></option>
-                                <?php endforeach; ?>
+                                <?php echo crmBrandOptions($order['device_brand']); ?>
                             </select>
                         </div>
                         <div class="col-md-4">
@@ -980,9 +995,9 @@ foreach ($status_log as $log_row) {
                             </div>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label"><?php echo __('price_final'); ?></label>
+                            <label class="form-label"><?php echo __('work_cost'); ?></label>
                             <div class="input-group">
-                                <input type="number" name="final_cost" class="form-control" step="0.01" value="<?php echo e($order['final_cost']); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
+                                <input type="number" name="final_cost" class="form-control" min="0" step="0.01" value="<?php echo e($order['final_cost']); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
                                 <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
                             </div>
                         </div>

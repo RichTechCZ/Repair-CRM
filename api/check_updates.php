@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/api_bootstrap.php';
-require_once __DIR__ . '/../includes/release_info.php';
+require_once __DIR__ . '/../includes/release_queue.php';
 
 api_bootstrap(['post' => false, 'permission' => 'admin_access']);
 checkApiRateLimit('check_updates', 30, 60);
@@ -28,16 +28,42 @@ function crmGitHubJson(string $url): ?array
     return is_array($value) ? $value : null;
 }
 
+function crmGitHubMigrationFiles(string $api, string $revision): ?array
+{
+    if ($revision === '') {
+        return null;
+    }
+    $files = crmGitHubJson($api . '/contents/migrations?ref=' . $revision);
+    if (!$files || !array_is_list($files) || count($files) >= 1000) {
+        return null;
+    }
+    $hashes = [];
+    foreach ($files as $file) {
+        $name = (string)($file['name'] ?? '');
+        if (str_ends_with($name, '.md')) {
+            continue;
+        }
+        $hash = crmReleaseRevision($file['sha'] ?? null);
+        if (($file['type'] ?? '') !== 'file' || $name === '' || $hash === '') {
+            return null;
+        }
+        $hashes[$name] = $hash;
+    }
+    ksort($hashes, SORT_STRING);
+    return $hashes ?: null;
+}
+
 try {
     $projectDir = dirname(__DIR__);
+    $installed = crmInstalledRevision($projectDir);
     $target = crmUpdateTarget($projectDir);
     $branch = rawurlencode($target['branch']);
-    $cacheKey = 'github_release_check_v2';
+    $cacheKey = CRM_RELEASE_METADATA_KEY;
     $cache = json_decode((string)get_setting($cacheKey, ''), true);
     $maxAge = isset($_GET['force']) ? 60 : 300;
     $now = time();
     $age = $now - (int)($cache['checked_at'] ?? 0);
-    $cached = $age >= 0 && $age < $maxAge
+    $cached = ($cache['installed_revision'] ?? null) === $installed && $age >= 0 && $age < $maxAge
         && ($cache['repo'] ?? null) === $target['repo']
         && ($cache['branch'] ?? null) === $target['branch'];
 
@@ -52,8 +78,10 @@ try {
             'remote_version' => '',
             'remote_build' => null,
             'changelog' => [],
-            'deployment' => null,
+            'quality_ready' => false,
+            'installed_revision' => $installed,
             'remote_migrations' => null,
+            'changed_migrations' => null,
         ];
 
         if ($revision !== '') {
@@ -67,44 +95,33 @@ try {
                 ];
             }
 
-            $files = crmGitHubJson($target['api'] . '/contents/migrations?ref=' . $revision);
-            if ($files !== null && array_is_list($files)) {
-                $cache['remote_migrations'] = [];
-                foreach ($files as $file) {
-                    if (($file['type'] ?? '') === 'file' && crmIsMigrationFilename((string)($file['name'] ?? ''))) {
-                        $cache['remote_migrations'][] = $file['name'];
-                    }
-                }
-                sort($cache['remote_migrations'], SORT_STRING);
+            $remote = crmGitHubMigrationFiles($target['api'], $revision);
+            $base = $revision === $installed ? $remote : crmGitHubMigrationFiles($target['api'], $installed);
+            if ($remote !== null && $base !== null) {
+                $cache['remote_migrations'] = array_values(array_filter(array_keys($remote), 'crmIsMigrationFilename'));
+                $cache['changed_migrations'] = array_keys(array_diff_assoc($remote, $base) + array_diff_assoc($base, $remote));
             }
 
-            $runs = crmGitHubJson($target['api'] . '/actions/workflows/deploy-production.yml/runs?branch=' . $branch . '&per_page=1');
+            $runs = crmGitHubJson($target['api'] . '/actions/workflows/quality.yml/runs?branch=' . $branch
+                . '&event=push&status=success&head_sha=' . $revision . '&per_page=1');
             $run = $runs['workflow_runs'][0] ?? null;
-            if (is_array($run) && (int)($run['id'] ?? 0) > 0) {
-                $cache['deployment'] = [
-                    'id' => (int)$run['id'],
-                    'revision' => crmReleaseRevision($run['head_sha'] ?? null),
-                    'status' => (string)($run['status'] ?? ''),
-                    'conclusion' => (string)($run['conclusion'] ?? ''),
-                ];
-            }
+            $cache['quality_ready'] = ($run['head_sha'] ?? null) === $revision
+                && ($run['conclusion'] ?? null) === 'success';
         }
 
         // Cache remote data only. A new release or migration is reflected immediately on reload.
         set_setting($cacheKey, json_encode($cache, JSON_INVALID_UTF8_SUBSTITUTE));
     }
 
-    $installed = crmInstalledRevision($projectDir);
     $revision = crmReleaseRevision($cache['remote_revision'] ?? null);
-    $deployment = $cache['deployment'];
-    if ($deployment !== null) {
-        $deployment['url'] = 'https://github.com/' . $target['repo'] . '/actions/runs/' . (int)$deployment['id'];
-    }
+    $canQueue = ($_SESSION['role'] ?? '') === 'admin' && crmReleaseWorkerHash() !== '';
 
     $pending = null;
     try {
         if (is_array($cache['remote_migrations'])) {
-            $pending = array_values(array_diff($cache['remote_migrations'], crmAppliedMigrationNames($pdo)));
+            $pending = array_values(array_unique(array_merge(
+                $cache['changed_migrations'], array_diff($cache['remote_migrations'], crmAppliedMigrationNames($pdo))
+            )));
         }
     } catch (Throwable $error) {
         error_log('CRM update check: migration registry unavailable.');
@@ -113,11 +130,14 @@ try {
     api_json_exit([
         'success' => $revision !== '',
         'comparison' => crmReleaseComparison($installed, $revision),
+        'installed_revision' => $installed,
         'remote_version' => $cache['remote_version'],
         'remote_build' => $cache['remote_build'],
         'remote_revision' => $revision,
         'changelog' => $cache['changelog'],
-        'deployment' => $deployment,
+        'quality_ready' => $cache['quality_ready'],
+        'can_queue' => $canQueue,
+        'update_request' => $canQueue ? crmPublicReleaseRequest(crmReadReleaseRequest($pdo)) : null,
         'pending_migrations' => $pending,
     ]);
 } catch (Throwable $error) {

@@ -468,6 +468,8 @@ $(document).ready(function() {
 
     $('.select2-tags-modal').select2({
         dropdownParent: $('#editOrderFullModal'),
+        placeholder: <?php echo $crmJs(__('brand_placeholder')); ?>,
+        allowClear: true,
         tags: true,
         width: '100%'
     });

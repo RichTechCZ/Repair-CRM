@@ -18,6 +18,8 @@ jobs:
         run: for f in assets/js/*.js; do node --check "$f"; done
       - name: Run regression tests
         run: php tests/run.php
+      - name: Test local release worker and rollback
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_*.py'
 
   mysql-integration:
     runs-on: ubuntu-latest
@@ -70,3 +72,11 @@ jobs:
           php health.php | grep -q '"status":"ok"'
       - name: Integration tests (web account, no DDL rights)
         run: php tests/integration_mysql.php
+      - name: Check CRM forms in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/crm-browser" --no-save playwright@1.58.2
+          "$RUNNER_TEMP/crm-browser/node_modules/.bin/playwright" install --with-deps chromium
+          php -S 127.0.0.1:34973 -t . > "$RUNNER_TEMP/crm-web.log" 2>&1 &
+          web_pid=$!
+          trap 'kill "$web_pid"' EXIT
+          NODE_PATH="$RUNNER_TEMP/crm-browser/node_modules" node tests/browser.cjs

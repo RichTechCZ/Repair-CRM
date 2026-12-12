@@ -616,3 +616,25 @@ body.sidebar-open .skip-link {
         padding-bottom: calc(0.9rem + var(--safe-bottom));
     }
 }
+
+@media (max-width: 767.98px) {
+    .mobile-action-header > div {
+        min-width: 0;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+    }
+
+    .mobile-action-header .btn {
+        white-space: normal;
+        min-height: var(--tap-min);
+    }
+
+    #newOrderModal .btn:not(.new-order-modal__close):not(.btn-close),
+    #newOrderModal .new-order-copy .new-order-copy__button {
+        min-height: var(--tap-min);
+    }
+
+    #newOrderModal .new-order-copy {
+        height: calc(var(--tap-min) + 2px);
+    }
+}

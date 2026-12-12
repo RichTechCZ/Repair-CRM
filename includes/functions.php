@@ -616,7 +616,7 @@ function getDashboardStatusGroups(): array {
         'new' => ['Accepted'],
         'pending' => ['Approval'],
         'progress' => ['Diagnostics', 'In Repair', 'Waiting for Parts'],
-        'ready' => ['Ready', 'Issued'],
+        'ready' => ['Ready'],
     ];
 }
 
@@ -1083,7 +1083,6 @@ function searchOrdersList(
     $limit = max(1, min(500, $limit));
     $offset = max(0, $offset);
     $dashboard_status_groups = getDashboardStatusGroups();
-    $canonical_filter_status = canonicalOrderStatus($filterStatus ?? '');
 
     $search_parts = buildOrderSearchQueryParts($search, 'o', 'c', 't');
     $search_candidates = [$search_parts];
@@ -1110,9 +1109,7 @@ function searchOrdersList(
             $sql_params = array_merge($sql_params, $candidate_parts['where_params']);
         }
 
-        if ($canonical_filter_status === 'Ready') {
-            $where_clauses[] = buildStatusInCondition('o.status', $dashboard_status_groups['ready'], $sql_params);
-        } elseif ($canonical_filter_status === 'In Repair') {
+        if ($filterStatus === 'progress') {
             $where_clauses[] = buildStatusInCondition('o.status', $dashboard_status_groups['progress'], $sql_params);
         } elseif ($filterStatus) {
             $where_clauses[] = buildStatusInCondition('o.status', [$filterStatus], $sql_params);
@@ -1140,7 +1137,7 @@ function searchOrdersList(
                 . ' JOIN customers c ON o.customer_id = c.id'
                 . ' LEFT JOIN technicians t ON o.technician_id = t.id'
                 . $where_sql
-                . ' ORDER BY search_relevance DESC, o.created_at DESC'
+                . ' ORDER BY search_relevance DESC, o.created_at DESC, o.id DESC'
                 . ' LIMIT ' . (int)$limit . ' OFFSET ' . (int)$offset
             );
             $stmt->execute($fetch_params);
@@ -1245,6 +1242,18 @@ function crmBackupDirectory(bool $create = false): string
     }
 
     return $dir;
+}
+
+function crmBrandOptions(?string $selected): string
+{
+    $selected = (string)$selected;
+    $brands = array_unique(array_merge([''], getDeviceBrands(), [$selected]));
+    $html = '';
+    foreach ($brands as $brand) {
+        $html .= '<option value="' . e($brand) . '"' . ($brand === $selected ? ' selected' : '') . '>'
+            . e($brand === '' ? __('brand_placeholder') : $brand) . '</option>';
+    }
+    return $html;
 }
 
 function getDeviceBrands() {

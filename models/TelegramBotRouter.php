@@ -1317,6 +1317,9 @@ final class TelegramBotRouter
             );
             $newStatus = getOrderStatusStorageValue($canonicalNew);
 
+            if ($canonicalNew === 'Issued' && $order['final_cost'] === null) {
+                $finalCost = $costToUse;
+            }
             if ($finalCost !== null) {
                 $updCost = $pdo->prepare("UPDATE orders SET final_cost = ? WHERE id = ?");
                 $updCost->execute([$finalCost, $orderId]);

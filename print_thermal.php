@@ -76,10 +76,9 @@ $cust_name = trim((string)(
 ));
 $device = trim(($order['device_brand'] ?? '') . ' ' . ($order['device_model'] ?? ''));
 
-// Customer total: final_cost is authoritative (explicit 0 stays 0); do not double-count parts into it.
-$order_total = $order['final_cost'] !== null
-    ? (float)$order['final_cost']
-    : (float)($order['estimated_cost'] ?? 0);
+require_once __DIR__ . '/models/InvoicePolicy.php';
+$invoice = crmOrderInvoice($pdo, (int)$order['id']);
+$order_total = (float)($invoice['total_amount'] ?? $order['final_cost'] ?? $order['estimated_cost'] ?? 0);
 
 $parts_sum = 0.0;
 $lines = [];

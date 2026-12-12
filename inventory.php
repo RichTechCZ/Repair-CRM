@@ -73,7 +73,7 @@ $catalog_updated = isset($_GET['catalog_updated']) ? max(0, (int)$_GET['catalog_
 $catalog_import_success = isset($_GET['catalog_imported']);
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-4 mobile-action-header">
     <div>
         <h1 class="mb-0"><?php echo __('inventory'); ?></h1>
         <small class="text-muted"><?php echo __('total_items'); ?>: <?php echo $total_count; ?></small>
@@ -81,7 +81,7 @@ $catalog_import_success = isset($_GET['catalog_imported']);
             <div class="small text-muted mt-1"><?php echo __('catalog_saved_source'); ?>: <?php echo htmlspecialchars($catalog_host); ?></div>
         <?php endif; ?>
     </div>
-    <div class="d-flex gap-2 align-items-center">
+    <div class="d-flex flex-wrap gap-2 align-items-center">
         <?php if($inventory_stats['low_stock'] > 0): ?>
             <span class="status-pill status-pill--stock-low me-2"><?php echo __('low_stock_alert'); ?>: <?php echo (int)$inventory_stats['low_stock']; ?></span>
         <?php endif; ?>

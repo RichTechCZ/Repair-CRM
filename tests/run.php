@@ -372,13 +372,18 @@ assertTrue(
 );
 assertTrue(
     $updateEndpoint !== false
-        && strpos($updateEndpoint, '410') !== false
+        && strpos($updateEndpoint, "'role' => 'admin'") !== false
+        && strpos($updateEndpoint, "'csrf' => true") !== false
+        && strpos($updateEndpoint, 'crmReleaseWorkerAuthorized(') !== false
+        && strpos($updateEndpoint, 'crmQueueRelease(') !== false
+        && strpos($updateEndpoint, 'file_put_contents(') === false
         && strpos($updateEndpoint, 'applyArchiveUpdate') === false
         && strpos($updateEndpoint, 'runGitUpdate') === false,
-    'the web process must not be able to overwrite live application files'
+    'the web endpoint can only queue releases for an authenticated system administrator or service an authenticated worker'
 );
 
 require_once __DIR__ . '/../includes/release_info.php';
+require_once __DIR__ . '/../includes/release_queue.php';
 $revision = str_repeat('a', 40);
 assertTrue(
     crmReleaseRevision($revision) === $revision
@@ -395,6 +400,16 @@ assertTrue(
         && in_array('009_waiting_for_parts.sql', array_map('basename', crmMigrationFiles(dirname(__DIR__))), true),
     'release inventory and the migration runner must use the same numbered files'
 );
+$oldWorkerHash = getenv('CRM_UPDATE_WORKER_TOKEN_HASH');
+$testWorkerToken = str_repeat('a', 64);
+putenv('CRM_UPDATE_WORKER_TOKEN_HASH=' . hash('sha256', $testWorkerToken));
+assertTrue(
+    crmReleaseWorkerAuthorized($testWorkerToken)
+        && !crmReleaseWorkerAuthorized(str_repeat('b', 64))
+        && !crmReleaseWorkerAuthorized($testWorkerToken . "\n"),
+    'the worker token must be an exact match for the configured SHA-256 verifier'
+);
+putenv($oldWorkerHash === false ? 'CRM_UPDATE_WORKER_TOKEN_HASH' : 'CRM_UPDATE_WORKER_TOKEN_HASH=' . $oldWorkerHash);
 
 $accountingSource = file_get_contents(__DIR__ . '/../accounting.php');
 assertTrue(
@@ -865,8 +880,9 @@ assertTrue(
 );
 $reportSource = (string)file_get_contents(__DIR__ . '/../includes/reports_stats.php');
 assertTrue(
-    substr_count($reportSource, "AND status <> 'cancelled'") === 2,
-    'both revenue queries must ignore cancelled invoices'
+    substr_count($reportSource, 'crmFinanceRows($pdo, $start, $end,') === 2
+        && str_contains($reportSource, "AND status <> 'cancelled'"),
+    'summary and payroll must use the same active invoice query'
 );
 $managerSource = (string)file_get_contents(__DIR__ . '/../models/InvoiceManager.php');
 assertTrue(
@@ -930,6 +946,7 @@ $pdoBeforeAudit = $GLOBALS['pdo'] ?? null;
 $auditDb = new PDO('sqlite::memory:');
 $auditDb->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $auditDb->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+$auditDb->exec('CREATE TABLE system_settings (setting_key TEXT, setting_value TEXT)');
 $auditDb->exec('CREATE TABLE orders (id INTEGER PRIMARY KEY, status TEXT, shipping_date TEXT)');
 $auditDb->exec('CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER, inventory_id INTEGER, quantity INTEGER)');
 $auditDb->exec('CREATE TABLE order_status_log (id INTEGER PRIMARY KEY, order_id INTEGER, old_status TEXT, new_status TEXT,

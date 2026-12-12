@@ -63,6 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 throw new Exception(__('no_edit_permission'));
             }
 
+            OrderStatusService::assertFormCurrent($current_order, $_POST['order_version'] ?? null);
             $is_admin = hasPermission('admin_access');
             $canonical_status = canonicalOrderStatus((string)($_POST['status'] ?? $current_order['status']));
             if (!in_array($canonical_status, getAllStatuses(), true)) {
@@ -200,7 +201,16 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 trim((string)($_POST['device_model'] ?? $current_order['device_model']))
             );
             $pdo->commit();
-
+            $success = __('order_updated_success');
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            crmRemoveStoredUploadPaths($storedUploadPaths);
+            error_log('edit_order error: ' . $e->getMessage());
+            $error = __('update_error') . ' ' . publicExceptionMessage($e);
+        }
+        if ($success) {
             OrderStatusService::afterCommit(
                 $pdo,
                 (int)$id,
@@ -217,22 +227,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $current_order
             );
 
-            $success = __('order_updated_success');
             $stmt->execute([$id]);
             $order = $stmt->fetch();
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            crmRemoveStoredUploadPaths($storedUploadPaths);
-            error_log('edit_order error: ' . $e->getMessage());
-            $error = __('update_error') . ' ' . publicExceptionMessage($e);
         }
     }
 }
 ?>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-4 mobile-action-header">
     <div class="d-flex align-items-center">
         <a href="view_order.php?id=<?php echo (int)$order['id']; ?>" class="btn btn-outline-secondary btn-sm me-3"
            data-crm-action="navigate-back" data-crm-explicit-return="0">
@@ -256,6 +258,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 <div class="card">
     <div class="card-body">
         <form method="POST" enctype="multipart/form-data">
+            <input type="hidden" name="order_version" value="<?php echo e(OrderStatusService::formVersion($order)); ?>">
             <input type="hidden" name="csrf_token" value="<?php echo e(generateCsrfToken()); ?>">
             <div class="row g-3">
                 <div class="col-md-6">
@@ -313,9 +316,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 <div class="col-md-4">
                     <label class="form-label"><i class="fas fa-tag me-2 text-info"></i><?php echo __('device_brand'); ?></label>
                     <select name="device_brand" class="form-select select2-brand">
-                        <?php foreach(getDeviceBrands() as $brand): ?>
-                            <option value="<?php echo $brand; ?>" <?php echo ($brand == $order['device_brand']) ? 'selected' : ''; ?>><?php echo $brand; ?></option>
-                        <?php endforeach; ?>
+                        <?php echo crmBrandOptions($order['device_brand']); ?>
                     </select>
                 </div>
                 <div class="col-md-4">
@@ -387,7 +388,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     <input type="file" name="files[]" class="form-control" multiple accept="image/*,video/*">
                     <div class="form-text"><?php echo __('media_files_hint'); ?></div>
                 </div>
-                <div class="col-12 mt-4 d-flex justify-content-between">
+                <div class="col-12 mt-4 d-flex flex-wrap gap-2 justify-content-between">
                     <button type="submit" class="btn btn-primary px-5"><?php echo __('save'); ?></button>
                     <?php if ($can_reassign): ?>
                     <button type="button" class="btn btn-outline-danger" data-crm-action="delete-order" data-crm-id="<?php echo (int)$id; ?>"><?php echo __('delete'); ?></button>
@@ -422,6 +423,7 @@ $(document).ready(function() {
     $('.select2-brand').select2({
         placeholder: <?php echo json_encode(__('brand_placeholder'), $crmJsFlags); ?>,
         tags: true,
+        allowClear: true,
         width: '100%'
     });
 });

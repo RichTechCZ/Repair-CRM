@@ -485,6 +485,15 @@ function crmRunMigrations(PDO $pdo, string $projectDir): array
                 } elseif ($basename === '007_query_indexes.sql') {
                     crmApplyQueryIndexesMigration($pdo);
                     $status = 'ok';
+                } elseif ($basename === '010_invoice_origin.sql') {
+                    if (!crmMigrationColumnExists($pdo, 'invoices', 'auto_created')) {
+                        $pdo->exec('ALTER TABLE invoices ADD COLUMN auto_created TINYINT(1) NULL');
+                    }
+                    $pdo->exec("UPDATE invoices SET auto_created = CASE
+                        WHEN BINARY notes = CONCAT('Auto-created from order #', order_id) THEN 1 ELSE 0 END
+                        WHERE auto_created IS NULL");
+                    $pdo->exec('ALTER TABLE invoices MODIFY auto_created TINYINT(1) NOT NULL DEFAULT 0');
+                    $status = 'ok';
                 } elseif ($basename === '008_order_item_cost_snapshot.sql') {
                     crmApplyOrderItemCostSnapshotMigration($pdo);
                     $status = 'ok';

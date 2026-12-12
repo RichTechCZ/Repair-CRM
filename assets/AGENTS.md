@@ -8,6 +8,8 @@ Root AGENTS.md -> assets/AGENTS.md
 
 ## Local Contracts
 
+- On phones, allow wrapping in .mobile-action-header and keep New Order save, cancel, copy and new-customer controls at least 44 CSS pixels high.
+
 - Reset customer actions on card changes. Load repair details and tab data on demand and discard responses from previous selections.
 - `css/` — global theme (`style.css`, `login.css`).
 - `js/print.js` — CSP-safe print/close and opt-in auto-print behavior for standalone documents.

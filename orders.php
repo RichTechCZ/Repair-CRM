@@ -9,7 +9,7 @@ $page   = max(1, (int)($_GET['p'] ?? 1));
 $offset = ($page - 1) * $limit;
 
 // FIX #7: Whitelist filter values to prevent unexpected SQL behavior
-$allowed_statuses = array_merge(getAllStatuses(), array_keys(getLegacyStatusMap()));
+$allowed_statuses = array_merge(['progress'], getAllStatuses(), array_keys(getLegacyStatusMap()));
 $filter_status    = in_array($_GET['filter'] ?? '', $allowed_statuses, true) ? $_GET['filter'] : null;
 $dashboard_status_groups = getDashboardStatusGroups();
 $canonical_filter_status = canonicalOrderStatus($filter_status ?? '');
@@ -227,15 +227,14 @@ if ($order_form_old === null && isset($pdo)) {
                 <?php echo getStatusBadge('Approval'); ?>
             </span>
         </a>
-        <a href="?filter=In%20Repair" class="workspace-overview__metric <?php echo $canonical_filter_status == 'In Repair' ? 'is-active' : ''; ?>">
+        <a href="?filter=progress" class="workspace-overview__metric <?php echo $filter_status === 'progress' ? 'is-active' : ''; ?>">
             <span class="workspace-overview__metric-label"><?php echo __('in_progress_orders'); ?></span>
             <span class="workspace-overview__metric-data">
                 <strong class="workspace-overview__metric-value financial-number"><?php echo $s_progress; ?></strong>
-                <?php echo getStatusBadge('In Repair'); ?>
             </span>
         </a>
         <a href="?filter=Ready" class="workspace-overview__metric <?php echo $canonical_filter_status == 'Ready' ? 'is-active' : ''; ?>">
-            <span class="workspace-overview__metric-label"><?php echo __('completed_orders'); ?></span>
+            <span class="workspace-overview__metric-label"><?php echo __('queue_ready'); ?></span>
             <span class="workspace-overview__metric-data">
                 <strong class="workspace-overview__metric-value financial-number"><?php echo $s_ready; ?></strong>
                 <?php echo getStatusBadge('Ready'); ?>
@@ -265,9 +264,9 @@ if ($order_form_old === null && isset($pdo)) {
 <?php endif; ?>
 
 <?php if($filter_status): ?>
-    <?php $status_label = getStatusLabel($filter_status); ?>
+    <?php $status_label = $filter_status === 'progress' ? __('in_progress_orders') : getStatusLabel($filter_status); ?>
     <div class="mb-4">
-        <span class="summary-chip"><?php echo e(__('status')); ?>: <?php echo e($status_label); ?></span>
+        <span class="summary-chip"><?php echo e($status_label); ?></span>
     </div>
 <?php endif; ?>
 
@@ -465,16 +464,17 @@ if ($order_form_old === null && isset($pdo)) {
 <!-- Pagination -->
 <?php if ($total_pages > 1): ?>
 <nav class="mt-4">
-    <ul class="pagination justify-content-center">
+    <ul class="pagination flex-wrap justify-content-center">
         <?php
-        // FIX #9: renamed to $query_params to avoid confusion with SQL $sql_params
-        $query_params = $_GET;
-        unset($query_params['p']);
-        $url_prefix = ($qs = http_build_query($query_params)) ? "&$qs" : '';
+        $query_params = array_filter([
+            'filter' => $filter_status,
+            'search' => (string)($_GET['search'] ?? ''),
+        ], static fn($value) => $value !== null && $value !== '');
+        $url_prefix = $query_params ? '&amp;' . e(http_build_query($query_params)) : '';
         ?>
         
         <li class="page-item <?php echo $page <= 1 ? 'disabled' : ''; ?>">
-            <a class="page-link border-0 shadow-sm rounded-circle mx-1" href="?p=<?php echo $page - 1 . $url_prefix; ?>">
+            <a class="page-link border-0 shadow-sm rounded-circle mx-1" aria-label="<?php echo e(__('prev_page')); ?>" href="?p=<?php echo $page - 1 . $url_prefix; ?>">
                 <i class="fas fa-chevron-left"></i>
             </a>
         </li>
@@ -491,7 +491,7 @@ if ($order_form_old === null && isset($pdo)) {
         for ($i = $start; $i <= $end; $i++): 
         ?>
             <li class="page-item <?php echo $page == $i ? 'active' : ''; ?>">
-                <a class="page-link border-0 shadow-sm rounded-circle mx-1" href="?p=<?php echo $i . $url_prefix; ?>">
+                <a class="page-link border-0 shadow-sm rounded-circle mx-1" <?php echo $page === $i ? 'aria-current="page"' : ''; ?> href="?p=<?php echo $i . $url_prefix; ?>">
                     <?php echo $i; ?>
                 </a>
             </li>
@@ -505,7 +505,7 @@ if ($order_form_old === null && isset($pdo)) {
         ?>
 
         <li class="page-item <?php echo $page >= $total_pages ? 'disabled' : ''; ?>">
-            <a class="page-link border-0 shadow-sm rounded-circle mx-1" href="?p=<?php echo $page + 1 . $url_prefix; ?>">
+            <a class="page-link border-0 shadow-sm rounded-circle mx-1" aria-label="<?php echo e(__('next_page')); ?>" href="?p=<?php echo $page + 1 . $url_prefix; ?>">
                 <i class="fas fa-chevron-right"></i>
             </a>
         </li>
@@ -738,10 +738,7 @@ if ($order_form_old === null && isset($pdo)) {
                             <div class="col-12 col-sm-6 col-md-3">
                                 <label class="form-label" for="newOrderBrand"><?php echo __('device_brand'); ?></label>
                                 <select name="device_brand" id="newOrderBrand" class="form-select select2-brand" style="width: 100%;" required>
-                                    <option value=""><?php echo __('brand_placeholder'); ?></option>
-                                    <?php foreach(getDeviceBrands() as $brand): ?>
-                                        <option value="<?php echo $brand; ?>" <?php echo ($brand === 'APPLE') ? 'selected' : ''; ?>><?php echo $brand; ?></option>
-                                    <?php endforeach; ?>
+                                    <?php echo crmBrandOptions('APPLE'); ?>
                                 </select>
                             </div>
                             <div class="col-12 col-sm-6 col-md-3">
