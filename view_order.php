@@ -506,9 +506,19 @@ foreach ($status_log as $log_row) {
                                     <strong><?php echo e(formatMoney($existing_invoice['total_amount'])); ?></strong>
                                 </div>
                             <?php endif; ?>
-                            <label class="form-label"><?php echo __('work_cost'); ?></label>
+                            <?php if ($order['estimated_cost'] !== null): ?>
+                            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                                <span class="small" id="statusEstimate"><?php echo e(__('cost_est') . ': ' . formatMoney($order['estimated_cost'])); ?></span>
+                                <?php if (!$isClosedOrderLocked && $order['final_cost'] === null): ?>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" id="useEstimateAsFinal" data-estimate="<?php echo e($order['estimated_cost']); ?>" aria-describedby="statusEstimate">
+                                    <?php echo e(__('use_estimate_as_final')); ?>
+                                </button>
+                                <?php endif; ?>
+                            </div>
+                            <?php endif; ?>
+                            <label class="form-label" for="statusFinalCost"><?php echo e(__('work_cost')); ?></label>
                             <div class="input-group">
-                                <input type="number" name="final_cost" class="form-control" min="0" step="0.01" value="<?php echo e($order['final_cost'] ?? $order['estimated_cost']); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
+                                <input type="number" id="statusFinalCost" name="final_cost" class="form-control" min="0" step="0.01" value="<?php echo e($order['final_cost'] ?? ''); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
                                 <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
                             </div>
                         </div>

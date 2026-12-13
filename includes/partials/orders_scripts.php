@@ -261,53 +261,60 @@ $(document).ready(function() {
         }, 100);
     });
 
-    // Fills the New Order form from a copied order or from input kept after a failed save.
+    const $newOrder = $('#newOrderModal form');
+    let draftRevision = 0;
+
+    // Only a confirmed copy replaces the draft. Customer prefill and failed-save
+    // restoration must keep their normal defaults and never restore a PIN or files.
+    function replaceOrderDraft(order) {
+        draftRevision++;
+        $newOrder[0].reset();
+        // AJAX Select2 options may have been appended with defaultSelected=true.
+        // Resetting the native form alone can therefore restore an earlier client.
+        $newOrder.find('.select2-customer, #deviceModelSelect').each(function() {
+            $(this).find('option').filter(function() { return this.value !== ''; }).remove();
+            $(this).val('').trigger('change');
+        });
+        $newOrder.find('#newOrderBrand').val('').trigger('change');
+        $('#inline_company_fields').addClass('d-none');
+        bootstrap.Collapse.getOrCreateInstance('#inlineNewCustomerPanel', { toggle: false }).hide();
+        fillNewOrderForm(order);
+    }
+
     function fillNewOrderForm(o) {
-        // Fill customer
         if (o.customer_id) {
             const custLabel = o.customer_label || ((o.first_name || '') + ' ' + (o.last_name || '')).trim();
-            const $sel = $('.select2-customer');
-            const opt = new Option(custLabel, o.customer_id, true, true);
-            $sel.append(opt).trigger('change');
+            $newOrder.find('.select2-customer').append(new Option(custLabel, o.customer_id, false, true)).trigger('change');
         }
-        // Fill device type
         if (o.device_type) {
-            $('input[name="device_type"]').filter(function() {
+            $newOrder.find('input[name="device_type"]').filter(function() {
                 return this.value === o.device_type;
             }).prop('checked', true);
         }
-        // Fill order type
-        if (o.order_type) $('select[name="order_type"]').val(o.order_type);
-        // Fill brand
+        if (o.order_type) $newOrder.find('[name="order_type"]').val(o.order_type);
         if (o.device_brand) {
-            const $brand = $('select[name="device_brand"]');
-            if ($brand.find('option').filter(function() { return this.value === o.device_brand; }).length === 0) {
-                $brand.append(new Option(o.device_brand, o.device_brand, true, true));
-            } else {
-                $brand.val(o.device_brand);
+            const $brand = $newOrder.find('#newOrderBrand');
+            if (!$brand.find('option').filter(function() { return this.value === o.device_brand; }).length) {
+                $brand.append(new Option(o.device_brand, o.device_brand, false, true));
             }
-            $brand.trigger('change');
+            $brand.val(o.device_brand).trigger('change');
         }
-        // Fill model
         if (o.device_model) {
-            const $model = $('#deviceModelSelect');
-            $model.append(new Option(o.device_model, o.device_model, true, true)).trigger('change');
+            $newOrder.find('#deviceModelSelect').append(new Option(o.device_model, o.device_model, false, true)).trigger('change');
         }
-        // Fill S/N
-        if (o.serial_number) $('input[name="serial_number"]').val(o.serial_number.toUpperCase());
-        if (o.serial_number_2) $('input[name="serial_number_2"]').val(o.serial_number_2.toUpperCase());
-        // Appearance, PIN
-        if (o.appearance) $('input[name="appearance"]').val(o.appearance);
-        // PIN intentionally not copied from API payloads.
-        // Problem
-        if (o.problem_description) $('textarea[name="problem_description"]').val(o.problem_description);
-        if (o.technician_notes) $('textarea[name="technician_notes"]').val(o.technician_notes);
-        // Priority
-        if (o.priority === 'High') $('#priorityHighOrders').prop('checked', true);
-        // Estimated cost
-        if (o.estimated_cost) $('input[name="estimated_cost"]').val(o.estimated_cost);
-        // Technician
-        if (o.technician_id) $('select[name="technician_id"]').val(o.technician_id);
+        for (const name of ['serial_number', 'serial_number_2']) {
+            if (o[name]) $newOrder.find('[name="' + name + '"]').val(String(o[name]).toUpperCase());
+        }
+        for (const name of ['appearance', 'problem_description', 'technician_notes', 'estimated_cost']) {
+            if (o[name] != null) $newOrder.find('[name="' + name + '"]').val(o[name]);
+        }
+        $newOrder.find('#priorityHighOrders').prop('checked', o.priority === 'High');
+        // A technician can only assign the new order to themselves.
+        const $tech = $newOrder.find('[name="technician_id"]');
+        if (<?php echo json_encode(($_SESSION['role'] ?? '') === 'admin'); ?> && o.technician_id
+            && $tech.find('option').filter(function() { return this.value === String(o.technician_id); }).length) {
+            $tech.val(o.technician_id);
+        }
     }
     window.crmFillNewOrderForm = fillNewOrderForm;
 
@@ -363,7 +370,7 @@ $(document).ready(function() {
             info += '<?php echo crmJsText(__('problem')); ?>: ' + (o.problem_description || '') + '\n';
 
             showConfirm(info, function() {
-                fillNewOrderForm(o);
+                replaceOrderDraft(o);
             });
         }, 'json').fail(function() {
             btn.prop('disabled', false).html('<i class="fas fa-copy me-1"></i><?php echo crmJsText(__('copy_order_btn')); ?>');
@@ -458,6 +465,7 @@ $(document).ready(function() {
 
     // Inline New Customer: ARES fetch
     $('#inline_btn_fetch_ares').on('click', function() {
+        const requestRevision = draftRevision;
         const ico = $('#inline_ico_input').val().trim();
         if (!ico) return showAlert('<?php echo crmJsText(__('enter_ico')); ?>');
         
@@ -470,6 +478,7 @@ $(document).ready(function() {
             dataType: 'json',
             success: function(data) {
                 btn.prop('disabled', false).html('<i class="fas fa-search me-1"></i> <?php echo crmJsText(__('fetch_ares')); ?>');
+                if (requestRevision !== draftRevision) return;
                 if (data && data.obchodniJmeno) {
                     $('#inline_ares_name').val(data.obchodniJmeno);
                     $('#inline_last_name').val(data.obchodniJmeno);
@@ -497,6 +506,7 @@ $(document).ready(function() {
 
     // Inline New Customer: AJAX submit and bind to New Order select
     $('#saveNewCustomerBtn').on('click', function() {
+        const requestRevision = draftRevision;
         const $panel = $('#newCustomerInlineForm');
         const firstName = String($('#inline_first_name').val() || '').trim();
         const lastName = String($('#inline_last_name').val() || '').trim();
@@ -536,6 +546,7 @@ $(document).ready(function() {
             },
             data: formData
         }).done(function(res) {
+            if (requestRevision !== draftRevision) return;
             const id = Number(res && res.id);
             if (res && res.success && Number.isInteger(id) && id > 0) {
                 const label = (lastName + ' ' + firstName).trim() + (phone ? ' (' + phone + ')' : '');

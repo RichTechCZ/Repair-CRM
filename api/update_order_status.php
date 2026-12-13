@@ -86,15 +86,13 @@ try {
     if ($shipping_method !== '' && $shipping_method !== (string)$order_data['shipping_method']) {
         OrderStatusService::assertClosedOrderEditable($canonical_current_status, $is_admin);
     }
-    $current_estimated = $order_data['estimated_cost'];
     $current_final = $order_data['final_cost'];
 
     // Re-posting the same terminal status with a new final cost would bypass the
     // terminal lock and change revenue/payout of a closed order.
     if (
         $final_cost !== null && $final_cost !== ''
-        // Forms prefill a NULL final cost with the estimate: compare with the revenue base actually in use.
-        && abs((float)$final_cost - (float)($current_final ?? $current_estimated ?? 0)) > 0.004
+        && ($current_final === null || abs((float)$final_cost - (float)$current_final) > 0.004)
     ) {
         OrderStatusService::assertClosedOrderEditable($canonical_current_status, $is_admin);
     }
@@ -105,10 +103,7 @@ try {
         $is_admin
     );
 
-    if ($canonical_new_status === 'Issued' && ($final_cost === null || $final_cost === '')) {
-        $final_cost = ($current_final !== null && $current_final !== '') ? $current_final : $current_estimated;
-    }
-
+    // A blank status-form amount preserves the saved final cost, never the estimate.
     $effective_final = ($final_cost !== null && $final_cost !== '') ? $final_cost : $current_final;
     $effective_shipping = $shipping_method !== '' ? $shipping_method : ($order_data['shipping_method'] ?? null);
     OrderStatusService::assertIssuedRequirements(
@@ -159,7 +154,7 @@ try {
         (int)$order_id,
         $current_status,
         $new_status,
-        $final_cost
+        $effective_final
     );
 
     $pdo->commit();
@@ -169,7 +164,7 @@ try {
         (int)$order_id,
         $current_status,
         $new_status,
-        $final_cost,
+        $effective_final,
         $effects['invoice_to_sync']
     );
 

@@ -74,6 +74,7 @@ Root AGENTS.md -> includes/AGENTS.md
 - Keep shell-level accessibility in shared includes: page structure, skip-link targets, consistent navigation state, and global status/live regions belong here rather than in page files.
 - Keep the shared top bar title-free when the page provides an `h1`. Orders renders search once in its overview, using the same fields and `searchOrdersList()` engine as the Dashboard top bar. Phone navigation lives in the bottom tabs, while Dashboard, Customers and Inventory retain their top-bar search.
 - On compact screens the sidebar exposes its expanded state, provides its own close control and returns focus to the button that opened it. Detail and edit pages mark their parent section as the active navigation location.
+- A confirmed order copy replaces the entire draft, including Select2 state. Never reuse a previous PIN, file or customer. Declining a copy keeps the draft intact. Customer links and failed saves use ordinary prefill, not replacement. Run `tests/order-copy.cjs` through `tests/browser.cjs` with the disposable database to check both roles.
 - On phones the New Order form opens with all entry options visible. The customer field opens its search when the operator selects it; wider layouts retain search autofocus.
 
 ## Verification

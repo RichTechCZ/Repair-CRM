@@ -80,6 +80,10 @@ $(document).ready(function() {
         });
     });
 
+    $('#useEstimateAsFinal').on('click', function() {
+        $('#statusFinalCost').val(this.dataset.estimate).trigger('input').trigger('focus');
+    });
+
     $('#statusForm').on('submit', function(e) {
         e.preventDefault();
         const form = $(this);

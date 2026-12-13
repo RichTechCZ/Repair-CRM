@@ -46,6 +46,7 @@ async function run() {
             await page.fill('#login_username', 'fixture_' + role);
             await page.fill('#login_password', password);
             await Promise.all([page.waitForURL(/index\.php/), page.click('button[type=submit]')]);
+            await require('./order-copy.cjs')(page, role);
             for (const lang of ['ru', 'cs']) {
                 for (const path of ['edit_order.php?id=401', ...(role === 'admin' ? ['inventory.php?'] : [])]) {
                     await page.goto('/' + path + '&lang=' + lang);
@@ -140,8 +141,38 @@ async function run() {
                 await page.getByText(payrollLabel, { exact: false }).first().waitFor();
                 await page.goto('/print_payroll_thermal.php?lang=ru&' + payrollQuery);
                 await page.getByText(payrollLabel, { exact: false }).first().waitFor();
-                await page.goto('/view_order.php?id=103');
+                // A status-only save must not promote an estimate to a final price.
+                await page.goto('/view_order.php?id=401&lang=ru');
                 const amount = page.locator('#statusForm [name=final_cost]');
+                const useEstimate = page.locator('#useEstimateAsFinal');
+                const saveStatus = async () => {
+                    await page.locator('#statusForm [type=submit]').click();
+                    await Promise.all([page.waitForNavigation(), page.click('#confirmStatusBtn')]);
+                };
+                assert.equal(await amount.inputValue(), '');
+                assert.match(await page.locator('#statusEstimate').innerText(), /400/);
+                await page.selectOption('#orderStatus', 'In Repair');
+                await saveStatus();
+                const orderPrice = 'SELECT status, final_cost FROM orders WHERE id=401';
+                assert.deepEqual(readRow(orderPrice), { status: 'In Repair', final_cost: null });
+                const issue = await page.request.post('/api/update_order_status.php', {
+                    form: {
+                        csrf_token: await page.locator('meta[name=csrf-token]').getAttribute('content'),
+                        order_id: 401, status: 'Issued', shipping_method: 'PPL', final_cost: '',
+                    },
+                });
+                assert.equal((await issue.json()).success, false, 'carrier requires a confirmed final price');
+                assert.deepEqual(readRow(orderPrice), { status: 'In Repair', final_cost: null });
+                await useEstimate.click();
+                assert.equal(Number(await amount.inputValue()), 400);
+                assert.equal(readRow(orderPrice).final_cost, null, 'accepting an estimate must not auto-submit');
+                await saveStatus();
+                assert.equal(Number(readRow(orderPrice).final_cost), 400);
+                assert.equal(await useEstimate.count(), 0);
+
+                await page.goto('/view_order.php?id=103');
+                assert.equal(await amount.inputValue(), '0.00');
+                assert.equal(await useEstimate.count(), 0);
                 await amount.fill('123.45');
                 assert.ok(await amount.evaluate(field => field.checkValidity()));
                 const csrf = await page.locator('meta[name=csrf-token]').getAttribute('content');
