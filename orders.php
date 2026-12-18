@@ -5,7 +5,9 @@ require_once 'includes/header.php';
 
 // ── Pagination ────────────────────────────────────────────────────────────────
 $limit  = 13;
-$page   = max(1, (int)($_GET['p'] ?? 1));
+$page = filter_var($_GET['p'] ?? 1, FILTER_VALIDATE_INT, [
+    'options' => ['min_range' => 1, 'max_range' => intdiv(PHP_INT_MAX, $limit)],
+]) ?: 1;
 $offset = ($page - 1) * $limit;
 
 // FIX #7: Whitelist filter values to prevent unexpected SQL behavior
@@ -14,6 +16,10 @@ $filter_status    = in_array($_GET['filter'] ?? '', $allowed_statuses, true) ? $
 $dashboard_status_groups = getDashboardStatusGroups();
 $canonical_filter_status = canonicalOrderStatus($filter_status ?? '');
 
+$filterUrl = static function (?string $status) use ($searchValue): string {
+    $query = array_filter(['filter' => $status, 'search' => $searchValue], static fn($v) => $v !== null && $v !== '');
+    return 'orders.php' . ($query ? '?' . http_build_query($query) : '');
+};
 $orders       = [];
 $total_orders = 0;
 $imei_counts  = [];
@@ -22,20 +28,21 @@ $order_parts  = [];
 if (isset($pdo)) {
     try {
         // Shared search path with Dashboard topbar: same scoring, same
-        // optional-index fallback, same technician scoping.
+        // optional-index fallback, with the directory's own technician scope.
         $orders_technician_id = null;
         if (isTechnicianScoped()) {
             $orders_technician_id = (int)($_SESSION['tech_id'] ?? 0);
         }
         $search_result = searchOrdersList(
             $pdo,
-            (string)($_GET['search'] ?? ''),
+            $searchValue,
             $orders_technician_id,
             $filter_status,
             $limit,
             $offset,
-            true
+            clampPage: true
         );
+        $page = intdiv($search_result['offset'], $limit) + 1;
         $orders = $search_result['orders'];
         $total_orders = $search_result['total'];
 
@@ -118,6 +125,9 @@ if (isset($pdo)) {
 
     } catch (PDOException $e) {
         error_log('orders.php query error: ' . $e->getMessage());
+        echo '<div role="alert" class="alert alert-danger">' . e(__('error_loading_data')) . '</div>';
+        require 'includes/footer.php';
+        return;
     }
 }
 
@@ -191,19 +201,19 @@ if ($order_form_old === null && isset($pdo)) {
             </p>
         </div>
         <form action="<?php echo e($search_action); ?>" method="GET" class="workspace-overview__search" role="search">
-            <?php if (!empty($_GET['filter'])): ?>
-                <input type="hidden" name="filter" value="<?php echo e((string)$_GET['filter']); ?>">
+            <?php if ($filter_status !== null): ?>
+                <input type="hidden" name="filter" value="<?php echo e($filter_status); ?>">
             <?php endif; ?>
             <label for="ordersSearch" class="visually-hidden"><?php echo e(__('search_placeholder')); ?></label>
             <div class="search-shell">
                 <span class="search-shell__icon" aria-hidden="true"></span>
-                <input id="ordersSearch" type="search" name="search" class="form-control" placeholder="<?php echo e($search_placeholder); ?>" value="<?php echo e($_GET['search'] ?? ''); ?>">
+                <input id="ordersSearch" type="search" name="search" maxlength="512" class="form-control" placeholder="<?php echo e($search_placeholder); ?>" value="<?php echo e($searchValue); ?>">
                 <button class="btn btn-primary btn-sm px-3" type="submit"><?php echo e(__('search_btn')); ?></button>
             </div>
         </form>
-        <div class="page-actions order-list-primary<?php echo empty($_GET['search']) ? '' : ' order-list-primary--searching'; ?>">
-            <?php if(!empty($_GET['search'])): ?>
-                <a href="orders.php" class="btn btn-outline-secondary"><?php echo __('cancel'); ?></a>
+        <div class="page-actions order-list-primary<?php echo $searchValue === '' ? '' : ' order-list-primary--searching'; ?>">
+            <?php if ($searchValue !== ''): ?>
+                <a href="<?= e($filter_status ? 'orders.php?' . http_build_query(['filter' => $filter_status]) : 'orders.php') ?>" class="btn btn-outline-secondary"><?= e(__('reset_search')) ?></a>
             <?php endif; ?>
             <button class="btn btn-primary order-list-new" data-bs-toggle="modal" data-bs-target="#newOrderModal">
                 <i class="fas fa-plus" aria-hidden="true"></i>
@@ -213,27 +223,27 @@ if ($order_form_old === null && isset($pdo)) {
     </div>
 
     <div class="workspace-overview__metrics workspace-overview__metrics--four" aria-label="<?php echo e(__('status')); ?>">
-        <a href="?filter=Accepted" class="workspace-overview__metric <?php echo $canonical_filter_status == 'Accepted' ? 'is-active' : ''; ?>">
+        <a href="<?= e($filterUrl('Accepted')) ?>" class="workspace-overview__metric <?php echo $canonical_filter_status == 'Accepted' ? 'is-active' : ''; ?>">
             <span class="workspace-overview__metric-label"><?php echo __('new_orders'); ?></span>
             <span class="workspace-overview__metric-data">
                 <strong class="workspace-overview__metric-value financial-number"><?php echo $s_new; ?></strong>
                 <?php echo getStatusBadge('Accepted'); ?>
             </span>
         </a>
-        <a href="?filter=Approval" class="workspace-overview__metric <?php echo $canonical_filter_status == 'Approval' ? 'is-active' : ''; ?>">
+        <a href="<?= e($filterUrl('Approval')) ?>" class="workspace-overview__metric <?php echo $canonical_filter_status == 'Approval' ? 'is-active' : ''; ?>">
             <span class="workspace-overview__metric-label"><?php echo __('pending_approval_orders'); ?></span>
             <span class="workspace-overview__metric-data">
                 <strong class="workspace-overview__metric-value financial-number"><?php echo $s_pending; ?></strong>
                 <?php echo getStatusBadge('Approval'); ?>
             </span>
         </a>
-        <a href="?filter=progress" class="workspace-overview__metric <?php echo $filter_status === 'progress' ? 'is-active' : ''; ?>">
+        <a href="<?= e($filterUrl('progress')) ?>" class="workspace-overview__metric <?php echo $filter_status === 'progress' ? 'is-active' : ''; ?>">
             <span class="workspace-overview__metric-label"><?php echo __('in_progress_orders'); ?></span>
             <span class="workspace-overview__metric-data">
                 <strong class="workspace-overview__metric-value financial-number"><?php echo $s_progress; ?></strong>
             </span>
         </a>
-        <a href="?filter=Ready" class="workspace-overview__metric <?php echo $canonical_filter_status == 'Ready' ? 'is-active' : ''; ?>">
+        <a href="<?= e($filterUrl('Ready')) ?>" class="workspace-overview__metric <?php echo $canonical_filter_status == 'Ready' ? 'is-active' : ''; ?>">
             <span class="workspace-overview__metric-label"><?php echo __('queue_ready'); ?></span>
             <span class="workspace-overview__metric-data">
                 <strong class="workspace-overview__metric-value financial-number"><?php echo $s_ready; ?></strong>
@@ -266,7 +276,7 @@ if ($order_form_old === null && isset($pdo)) {
 <?php if($filter_status): ?>
     <?php $status_label = $filter_status === 'progress' ? __('in_progress_orders') : getStatusLabel($filter_status); ?>
     <div class="mb-4">
-        <span class="summary-chip"><?php echo e($status_label); ?></span>
+        <a class="summary-chip" href="<?= e($filterUrl(null)) ?>" aria-label="<?= e(__('clear_filter') . ': ' . $status_label) ?>"><?= e($status_label) ?> <span aria-hidden="true">×</span></a>
     </div>
 <?php endif; ?>
 
@@ -289,8 +299,10 @@ if ($order_form_old === null && isset($pdo)) {
                     <?php if (empty($orders)): ?>
                         <tr>
                             <td colspan="7" class="text-center py-5 text-white-75">
-                                <i class="fas fa-folder-open fa-3x mb-3 d-block opacity-25"></i>
-                                <?php echo __('not_found'); ?>
+                                <div class="empty-state" role="status">
+                                    <div class="empty-state__mark" aria-hidden="true"></div>
+                                    <?= e(__('no_orders_found')) ?>
+                                </div>
                             </td>
                         </tr>
                     <?php else: ?>
@@ -316,7 +328,7 @@ if ($order_form_old === null && isset($pdo)) {
                             </td>
                             <td data-label="<?php echo e(__('client')); ?>">
                                 <div>
-                                    <div><?php echo e($order['first_name'] . ' ' . $order['last_name']); ?></div>
+                                    <div><?php echo e(crmCustomerDisplayName($order)); ?></div>
                                     <?= crmPhoneQrTrigger($order['phone'] ?? null, 'small text-white-75') ?>
                                 </div>
                             </td>
@@ -366,7 +378,7 @@ if ($order_form_old === null && isset($pdo)) {
                                 ?>
                                 <div>
                                 <div class="order-amount-cell__total financial-number fw-bold text-white" title="<?php echo e(__('amount')); ?>">
-                                    <?php echo formatMoney($repair_total); ?>
+                                    <?php echo e(formatMoney($repair_total)); ?>
                                 </div>
                                 <?php if ($show_amount_breakdown):
                                     $parts_meta = $order_parts[(int)$order['id']] ?? ['total' => 0.0, 'lines' => []];
@@ -381,14 +393,14 @@ if ($order_form_old === null && isset($pdo)) {
                                          role="note"
                                          aria-label="<?php echo e(__('parts_cost') . ': ' . $parts_tip); ?>">
                                         <span class="order-amount-cell__label"><?php echo e(__('parts_cost')); ?></span>
-                                        <span class="financial-number"><?php echo formatMoney($parts_total); ?></span>
+                                        <span class="financial-number"><?php echo e(formatMoney($parts_total)); ?></span>
                                     </div>
                                     <?php endif; ?>
                                     <?php if ($extra_exp > 0): ?>
                                     <div class="order-amount-cell__extra small text-danger"
                                          title="<?php echo e(__('extra_expenses')); ?>">
                                         <span class="order-amount-cell__label"><?php echo e(__('extra_expenses')); ?></span>
-                                        <span class="financial-number"><?php echo formatMoney($extra_exp); ?></span>
+                                        <span class="financial-number"><?php echo e(formatMoney($extra_exp)); ?></span>
                                     </div>
                                     <?php endif; ?>
                                 <?php endif; ?>
@@ -468,7 +480,7 @@ if ($order_form_old === null && isset($pdo)) {
         <?php
         $query_params = array_filter([
             'filter' => $filter_status,
-            'search' => (string)($_GET['search'] ?? ''),
+            'search' => $searchValue,
         ], static fn($value) => $value !== null && $value !== '');
         $url_prefix = $query_params ? '&amp;' . e(http_build_query($query_params)) : '';
         ?>
@@ -828,7 +840,7 @@ if ($order_form_old === null && isset($pdo)) {
                                 <label class="form-label"><?php echo __('cost_est'); ?></label>
                                 <div class="input-group">
                                     <input type="number" name="estimated_cost" class="form-control" step="0.01">
-                                    <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                    <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                                 </div>
                             </div>
                         </div>
@@ -929,7 +941,7 @@ if ($order_form_old === null && isset($pdo)) {
                             <label class="form-label"><?php echo __('total_to_pay'); ?></label>
                             <div class="input-group">
                                 <input type="number" id="totalAmount" class="form-control" step="0.01" readonly aria-readonly="true"><?php /* Display only: the server totals the item lines. */ ?>
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                     </div>

@@ -189,11 +189,11 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date, $is_admi
                                     <span class="status-pill status-pill--closed"><?php echo (int)$s['completed']; ?></span>
                                 <?php endif; ?>
                             </td>
-                            <td class="text-end" data-label="<?php echo e(__('total_revenue')); ?>"><?php echo formatMoney($s['revenue']); ?></td>
-                            <td class="text-end text-muted small" data-label="<?php echo e(__('parts_cost')); ?>"><?php echo $s['parts_cost'] > 0 ? '-'.formatMoney($s['parts_cost']) : '—'; ?></td>
-                            <td class="text-end text-muted small" data-label="<?php echo e(__('expenses_label')); ?>"><?php echo $s['expenses'] > 0 ? '-'.formatMoney($s['expenses']) : '—'; ?></td>
-                            <td class="text-end fw-bold text-primary" data-label="<?php echo e(__('earned')); ?>"><?php echo formatMoney($s['earnings']); ?></td>
-                            <td class="text-end text-success fw-bold" data-label="<?php echo e(__('sc_income')); ?>"><?php echo formatMoney($s['sc_income']); ?></td>
+                            <td class="text-end" data-label="<?php echo e(__('total_revenue')); ?>"><?php echo e(formatMoney($s['revenue'])); ?></td>
+                            <td class="text-end text-muted small" data-label="<?php echo e(__('parts_cost')); ?>"><?php echo $s['parts_cost'] > 0 ? '-'.e(formatMoney($s['parts_cost'])) : '—'; ?></td>
+                            <td class="text-end text-muted small" data-label="<?php echo e(__('expenses_label')); ?>"><?php echo $s['expenses'] > 0 ? '-'.e(formatMoney($s['expenses'])) : '—'; ?></td>
+                            <td class="text-end fw-bold text-primary" data-label="<?php echo e(__('earned')); ?>"><?php echo e(formatMoney($s['earnings'])); ?></td>
+                            <td class="text-end text-success fw-bold" data-label="<?php echo e(__('sc_income')); ?>"><?php echo e(formatMoney($s['sc_income'])); ?></td>
                             <td class="text-center" data-label="%"><span class="status-pill status-pill--closed"><?php echo $s['engineer_rate'] === null ? '—' : e($s['engineer_rate']) . '%'; ?></span></td>
                             <td class="text-end pe-3" data-label="">
                                 <?php if ($tid > 0): ?>
@@ -215,11 +215,11 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date, $is_admi
                         <tr>
                             <td><?php echo __('total_period'); ?></td>
                             <td class="text-center"><?php echo $totals['completed']; ?></td>
-                            <td class="text-end"><?php echo formatMoney($totals['revenue']); ?></td>
-                            <td class="text-end text-muted small">-<?php echo formatMoney($totals['parts_cost']); ?></td>
-                            <td class="text-end text-muted small">-<?php echo formatMoney($totals['expenses']); ?></td>
-                            <td class="text-end text-primary"><?php echo formatMoney($totals['earnings']); ?></td>
-                            <td class="text-end text-success"><?php echo formatMoney($totals['sc_income']); ?></td>
+                            <td class="text-end"><?php echo e(formatMoney($totals['revenue'])); ?></td>
+                            <td class="text-end text-muted small">-<?php echo e(formatMoney($totals['parts_cost'])); ?></td>
+                            <td class="text-end text-muted small">-<?php echo e(formatMoney($totals['expenses'])); ?></td>
+                            <td class="text-end text-primary"><?php echo e(formatMoney($totals['earnings'])); ?></td>
+                            <td class="text-end text-success"><?php echo e(formatMoney($totals['sc_income'])); ?></td>
                             <td></td>
                             <td></td>
                         </tr>
@@ -255,23 +255,23 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date, $is_admi
                     <ul class="list-group list-group-flush">
                         <li class="list-group-item d-flex justify-content-between px-0">
                             <span><?php echo __('total_revenue'); ?>:</span>
-                            <span class="fw-bold"><?php echo formatMoney($gs['revenue']); ?></span>
+                            <span class="fw-bold"><?php echo e(formatMoney($gs['revenue'])); ?></span>
                         </li>
                         <li class="list-group-item d-flex justify-content-between px-0">
                             <span><?php echo __('parts_costs'); ?>:</span>
-                            <span class="text-danger">- <?php echo formatMoney($gs['parts_cost']); ?></span>
+                            <span class="text-danger">- <?php echo e(formatMoney($gs['parts_cost'])); ?></span>
                         </li>
                         <li class="list-group-item d-flex justify-content-between px-0">
                             <span><?php echo __('extra_expenses'); ?>:</span>
-                            <span class="text-danger">- <?php echo formatMoney($gs['expenses']); ?></span>
+                            <span class="text-danger">- <?php echo e(formatMoney($gs['expenses'])); ?></span>
                         </li>
                         <li class="list-group-item d-flex justify-content-between px-0 bg-transparent p-2 mt-2 border-top">
                             <span class="fw-bold text-white"><?php echo __('net_profit'); ?>:</span>
-                            <span class="text-success fw-bold fs-5"><?php echo formatMoney($gs['net_profit']); ?></span>
+                            <span class="text-success fw-bold fs-5"><?php echo e(formatMoney($gs['net_profit'])); ?></span>
                         </li>
                         <li class="list-group-item d-flex justify-content-between px-0 small text-muted">
                             <span><?php echo __('engineer_payouts'); ?>:</span>
-                            <span><?php echo formatMoney($gs['earnings']); ?></span>
+                            <span><?php echo e(formatMoney($gs['earnings'])); ?></span>
                         </li>
                     </ul>
                 </div>
@@ -381,14 +381,14 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date, $is_admi
                     <div class="col-md-3">
                         <div class="card p-3 border shadow-none text-center">
                             <div class="small text-muted mb-1"><?php echo __('engineer_earnings'); ?> <span class="status-pill status-pill--closed"><?php echo $is['engineer_rate'] === null ? '—' : e($is['engineer_rate']) . '%'; ?></span></div>
-                            <h3 class="mb-0 text-primary"><?php echo formatMoney($is['earnings']); ?></h3>
+                            <h3 class="mb-0 text-primary"><?php echo e(formatMoney($is['earnings'])); ?></h3>
                         </div>
                     </div>
                     <?php if ($is_admin): ?>
                     <div class="col-md-3">
                         <div class="card p-3 border shadow-none text-center">
                             <div class="small text-muted mb-1"><?php echo __('sc_net_income'); ?></div>
-                            <h3 class="mb-0 text-success"><?php echo formatMoney($is['sc_income']); ?></h3>
+                            <h3 class="mb-0 text-success"><?php echo e(formatMoney($is['sc_income'])); ?></h3>
                         </div>
                     </div>
                     <?php endif; ?>
@@ -420,10 +420,10 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date, $is_admi
                                 <td data-label="<?php echo e(__('issue_date')); ?>"><?php echo $r['finance_date'] ? date('d.m.Y', strtotime($r['finance_date'])) : '—'; ?></td>
                                 <td data-label="<?php echo e(__('device')); ?>"><?php echo e($r['device']); ?></td>
                                 <td data-label="<?php echo e(__('client')); ?>"><?php echo e($r['customer']); ?></td>
-                                <td class="text-end fw-bold" data-label="<?php echo e(__('sum')); ?>"><?php echo formatMoney($r['customer_total']); ?></td>
-                                <td class="text-end text-muted small" data-label="<?php echo e(__('parts_cost')); ?>"><?php echo $r['parts_cost'] > 0 ? '-' . formatMoney($r['parts_cost']) : '—'; ?></td>
-                                <td class="text-end <?php echo $r['net_profit'] < 0 ? 'text-danger' : ''; ?>" data-label="<?php echo e(__('profit')); ?>"><?php echo formatMoney($r['net_profit']); ?></td>
-                                <td class="text-end fw-bold text-primary" data-label="<?php echo e(__('earnings_col')); ?>"><?php echo formatMoney($r['earnings']); ?></td>
+                                <td class="text-end fw-bold" data-label="<?php echo e(__('sum')); ?>"><?php echo e(formatMoney($r['customer_total'])); ?></td>
+                                <td class="text-end text-muted small" data-label="<?php echo e(__('parts_cost')); ?>"><?php echo $r['parts_cost'] > 0 ? '-' . e(formatMoney($r['parts_cost'])) : '—'; ?></td>
+                                <td class="text-end <?php echo $r['net_profit'] < 0 ? 'text-danger' : ''; ?>" data-label="<?php echo e(__('profit')); ?>"><?php echo e(formatMoney($r['net_profit'])); ?></td>
+                                <td class="text-end fw-bold text-primary" data-label="<?php echo e(__('earnings_col')); ?>"><?php echo e(formatMoney($r['earnings'])); ?></td>
                             </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -532,7 +532,7 @@ function showOrdersModal(techId, type, title) {
                     const tdSum = document.createElement('td');
                     tdSum.className = 'text-end pe-4 fw-bold';
                     tdSum.setAttribute('data-label', <?php echo json_encode(__('sum'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>);
-                    tdSum.textContent = parseFloat(cost).toFixed(2) + ' <?php echo get_setting('currency', 'Kč'); ?>';
+                    tdSum.textContent = parseFloat(cost).toFixed(2) + ' <?php echo crmJsText(get_setting('currency', 'Kč')); ?>';
 
                     row.appendChild(tdId);
                     row.appendChild(tdDevice);

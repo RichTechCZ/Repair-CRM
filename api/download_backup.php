@@ -10,25 +10,21 @@ api_bootstrap([
     'json' => false,
 ]);
 
-// Prefer POST with CSRF; allow GET only with a valid csrf_token query param
-// so the settings UI can still trigger a same-origin download without leaking
-// open CSRF-less GET endpoints.
-$method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));
-$token = (string)($_POST['csrf_token'] ?? $_GET['csrf_token'] ?? '');
-if ($method === 'POST') {
-    if (!validateCsrfToken($token)) {
-        http_response_code(403);
-        exit(__('csrf_token_invalid'));
-    }
-} else {
-    if (!validateCsrfToken($token)) {
-        http_response_code(403);
-        exit(__('csrf_token_invalid'));
-    }
+// Keep authenticated legacy GET links working. Settings uses POST to keep CSRF out of URLs.
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+if (!in_array($method, ['POST', 'GET'], true)) {
+    header('Allow: GET, POST');
+    http_response_code(405);
+    exit;
+}
+$input = $method === 'POST' ? $_POST : $_GET;
+if (!validateCsrfToken($input['csrf_token'] ?? '')) {
+    http_response_code(403);
+    exit(__('csrf_token_invalid'));
 }
 
-$filename = (string)($_POST['file'] ?? $_GET['file'] ?? '');
-if (!preg_match('/^backup_[A-Za-z0-9_.-]+_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.sql$/', $filename)) {
+$filename = $input['file'] ?? '';
+if (!is_string($filename) || !preg_match('/^backup_[A-Za-z0-9_.-]+_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.sql\z/', $filename)) {
     http_response_code(400);
     exit('Invalid backup name');
 }

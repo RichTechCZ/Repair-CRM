@@ -14,8 +14,8 @@ api_bootstrap([
     },
 ]);
 
-$brand = trim($_GET['brand'] ?? '');
-$term  = trim($_GET['term'] ?? ($_GET['q'] ?? ''));
+$brand = api_search_term('brand');
+$term = api_search_term(isset($_GET['term']) ? 'term' : 'q');
 
 try {
     $models = getDeviceModels($brand !== '' ? $brand : null, $term, 50);
@@ -30,5 +30,6 @@ try {
     // Select2 expects { results: [{id, text}, ...] }
     api_json_exit(['results' => $results]);
 } catch (Exception $e) {
-    api_json_exit(['results' => []]);
+    error_log('get_device_models: ' . $e->getMessage());
+    api_json_exit(['results' => []], 500);
 }

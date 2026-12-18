@@ -6,25 +6,33 @@ if (!hasPermission('admin_access')) {
     header('Location: index.php');
     exit;
 }
-require_once 'includes/header.php';
-
-// Pagination and Filters
-$limit = 20;
-$page = isset($_GET['p']) && is_numeric($_GET['p']) ? (int)$_GET['p'] : 1;
-if ($page < 1) $page = 1;
-$offset = ($page - 1) * $limit;
-
-$search = $_GET['search'] ?? '';
 $min_price = $_GET['min_price'] ?? '';
 $max_price = $_GET['max_price'] ?? '';
+foreach ([$min_price, $max_price] as $price) {
+    if ($price !== '' && (!is_numeric($price) || !is_finite((float)$price))) {
+        http_response_code(400);
+        exit(e(__('invalid_request')));
+    }
+}
+$searchFilters = ['min_price' => $min_price, 'max_price' => $max_price];
+require_once 'includes/header.php';
 
+$limit = 20;
+$page = max(1, (int)filter_var($_GET['p'] ?? 1, FILTER_VALIDATE_INT));
+$search = $searchValue;
+$hasFilters = $search !== '' || $min_price !== '' || $max_price !== '';
 $where_clauses = [];
 $params = [];
 
-if (!empty($search)) {
-    $where_clauses[] = "(part_name LIKE ? OR sku LIKE ?)";
-    $params[] = "%$search%";
-    $params[] = "%$search%";
+if ($search !== '') {
+    $like = '%' . addcslashes($search, "\\%_") . '%';
+    $conditions = ['part_name LIKE ?', 'sku LIKE ?'];
+    $params = [$like, $like];
+    if (ctype_digit($search) && strlen($search) <= 10) {
+        $conditions[] = 'id = ?';
+        $params[] = (int)$search;
+    }
+    $where_clauses[] = '(' . implode(' OR ', $conditions) . ')';
 }
 
 if ($min_price !== '') {
@@ -39,24 +47,32 @@ if ($max_price !== '') {
 
 $where_sql = $where_clauses ? " WHERE " . implode(" AND ", $where_clauses) : "";
 
-$total_items = $pdo->prepare("SELECT COUNT(*) FROM inventory" . $where_sql);
-$total_items->execute($params);
-$total_count = $total_items->fetchColumn();
+try {
+    $total_items = $pdo->prepare("SELECT COUNT(*) FROM inventory" . $where_sql);
+    $total_items->execute($params);
+    $total_count = (int)$total_items->fetchColumn();
+    $total_pages = max(1, (int)ceil($total_count / $limit));
+    $page = min($page, $total_pages);
+    $offset = ($page - 1) * $limit;
 
-$total_pages = ceil($total_count / $limit);
+    $stmt = $pdo->prepare("SELECT * FROM inventory" . $where_sql . " ORDER BY part_name ASC, id ASC LIMIT $limit OFFSET $offset");
+    $stmt->execute($params);
+    $inventory = $stmt->fetchAll();
 
-$stmt = $pdo->prepare("SELECT * FROM inventory" . $where_sql . " ORDER BY part_name ASC LIMIT $limit OFFSET $offset");
-$stmt->execute($params);
-$inventory = $stmt->fetchAll();
-
-$inventory_stats = $pdo->query("SELECT COUNT(*) as total, SUM(CASE WHEN quantity <= min_stock THEN 1 ELSE 0 END) as low_stock FROM inventory")->fetch();
+    $inventory_stats = $pdo->query("SELECT COUNT(*) AS low_stock FROM inventory WHERE quantity <= min_stock")->fetch();
+} catch (PDOException $e) {
+    error_log('inventory.php query error: ' . $e->getMessage());
+    echo '<div role="alert" class="alert alert-danger">' . e(__('error_loading_data')) . '</div>';
+    require 'includes/footer.php';
+    return;
+}
 $catalog_url = trim((string)get_setting('inventory_catalog_url', ''));
 $catalog_host = '';
 if ($catalog_url !== '') {
     $catalog_host = (string)parse_url($catalog_url, PHP_URL_HOST);
 }
 
-$catalog_error_key = $_GET['catalog_error'] ?? '';
+$catalog_error_key = is_string($_GET['catalog_error'] ?? null) ? $_GET['catalog_error'] : '';
 $catalog_error_message = '';
 if ($catalog_error_key !== '') {
     $catalog_error_map = [
@@ -85,7 +101,7 @@ $catalog_import_success = isset($_GET['catalog_imported']);
         <?php if($inventory_stats['low_stock'] > 0): ?>
             <span class="status-pill status-pill--stock-low me-2"><?php echo __('low_stock_alert'); ?>: <?php echo (int)$inventory_stats['low_stock']; ?></span>
         <?php endif; ?>
-        <button class="btn btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#filterPanel" aria-controls="filterPanel">
+        <button class="btn btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#filterPanel" aria-controls="filterPanel" aria-expanded="<?= $hasFilters ? 'true' : 'false' ?>">
             <i class="fas fa-filter me-2"></i> <?php echo __('filters'); ?>
         </button>
         <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newPartModal">
@@ -109,22 +125,22 @@ $catalog_import_success = isset($_GET['catalog_imported']);
     </div>
 <?php endif; ?>
 
-<div class="collapse mb-4 <?php echo (!empty($search) || !empty($min_price) || !empty($max_price)) ? 'show' : ''; ?>" id="filterPanel">
+<div class="collapse mb-4 <?php echo $hasFilters ? 'show' : ''; ?>" id="filterPanel">
     <div class="card card-body shadow-sm">
         <form action="inventory.php" method="GET" class="row g-3">
-            <div class="col-md-5">
-                <label class="form-label small"><?php echo __('search_sku_placeholder'); ?></label>
-                <input type="text" name="search" class="form-control form-control-sm" value="<?php echo htmlspecialchars($search); ?>" placeholder="<?php echo __('name_or_sku'); ?>">
+            <div class="col-md-6 col-xl-4">
+                <label for="inventory_search" class="form-label small"><?php echo __('search_sku_placeholder'); ?></label>
+                <input type="text" id="inventory_search" name="search" maxlength="512" class="form-control form-control-sm" value="<?php echo htmlspecialchars($search); ?>" placeholder="<?php echo __('name_or_sku'); ?>">
+            </div>
+            <div class="col-md-3 col-xl-2">
+                <label for="inventory_min_price" class="form-label small"><?php echo __('price_from'); ?></label>
+                <input type="number" id="inventory_min_price" name="min_price" class="form-control form-control-sm" value="<?php echo htmlspecialchars($min_price); ?>" step="0.01">
             </div>
             <div class="col-md-3">
-                <label class="form-label small"><?php echo __('price_from'); ?></label>
-                <input type="number" name="min_price" class="form-control form-control-sm" value="<?php echo htmlspecialchars($min_price); ?>" step="0.01">
+                <label for="inventory_max_price" class="form-label small"><?php echo __('price_to'); ?></label>
+                <input type="number" id="inventory_max_price" name="max_price" class="form-control form-control-sm" value="<?php echo htmlspecialchars($max_price); ?>" step="0.01">
             </div>
-            <div class="col-md-2">
-                <label class="form-label small"><?php echo __('price_to'); ?></label>
-                <input type="number" name="max_price" class="form-control form-control-sm" value="<?php echo htmlspecialchars($max_price); ?>" step="0.01">
-            </div>
-            <div class="col-md-2 d-flex align-items-end gap-2">
+            <div class="col-12 col-xl-3 d-flex flex-wrap align-items-end gap-2">
                 <button type="submit" class="btn btn-sm btn-primary flex-grow-1"><?php echo __('apply_btn'); ?></button>
                 <a href="inventory.php" class="btn btn-sm btn-outline-secondary"><?php echo __('reset_btn'); ?></a>
             </div>
@@ -156,7 +172,7 @@ $catalog_import_success = isset($_GET['catalog_imported']);
                                     <td colspan="8">
                                         <div class="empty-state">
                                             <div class="empty-state__mark" aria-hidden="true"></div>
-                                            <p class="mb-0"><?php echo e(__('stock_empty')); ?></p>
+                                            <p class="mb-0"><?php echo e(__($hasFilters ? 'not_found' : 'stock_empty')); ?></p>
                                         </div>
                                     </td>
                                 </tr>
@@ -187,8 +203,8 @@ $catalog_import_success = isset($_GET['catalog_imported']);
                                             <?php echo $item['quantity']; ?> <?php echo __('pcs_short'); ?>
                                         </span>
                                     </td>
-                                    <td data-label="<?php echo e(__('buy_price')); ?>"><?php echo $item['cost_price'] === null ? '—' : formatMoney($item['cost_price']); ?></td>
-                                    <td class="fw-bold text-primary" data-label="<?php echo e(__('sell_price')); ?>"><?php echo formatMoney($item['sale_price']); ?></td>
+                                    <td data-label="<?php echo e(__('buy_price')); ?>"><?php echo $item['cost_price'] === null ? '—' : e(formatMoney($item['cost_price'])); ?></td>
+                                    <td class="fw-bold text-primary" data-label="<?php echo e(__('sell_price')); ?>"><?php echo e(formatMoney($item['sale_price'])); ?></td>
                                     <td data-label="<?php echo e(__('status')); ?>">
                                         <?php if ($item['quantity'] <= 0): ?>
                                             <span class="status-pill status-pill--stock-out"><?php echo __('status_no'); ?></span>
@@ -216,24 +232,22 @@ $catalog_import_success = isset($_GET['catalog_imported']);
         <!-- Pagination -->
         <?php if ($total_pages > 1): ?>
         <nav class="mt-4">
-            <ul class="pagination justify-content-center">
-                <?php 
-                $params_p = $_GET;
-                unset($params_p['p']);
-                $qs = http_build_query($params_p);
-                $url_pre = $qs ? "&$qs" : "";
+            <ul class="pagination flex-wrap justify-content-center">
+                <?php
+                $params_p = array_filter(['search' => $search] + $searchFilters, static fn($v) => $v !== '');
+                $url_pre = $params_p ? '&amp;' . e(http_build_query($params_p)) : '';
                 ?>
-                <li class="page-item <?php echo $page <= 1 ? 'disabled' : ''; ?>">
-                    <a class="page-link" href="?p=<?php echo $page-1 . $url_pre; ?>"><i class="fas fa-chevron-left"></i></a>
-                </li>
-                <?php for($i=1; $i<=$total_pages; $i++): ?>
-                    <li class="page-item <?php echo $page == $i ? 'active' : ''; ?>">
-                        <a class="page-link" href="?p=<?php echo $i . $url_pre; ?>"><?php echo $i; ?></a>
+                <?php if ($page > 1): ?>
+                    <li class="page-item"><a class="page-link" aria-label="<?= e(__('prev_page')) ?>" href="?p=<?= ($page - 1) . $url_pre ?>">‹</a></li>
+                <?php endif; ?>
+                <?php for ($i = max(1, $page - 2); $i <= min($total_pages, $page + 2); $i++): ?>
+                    <li class="page-item <?= $page === $i ? 'active' : '' ?>">
+                        <a class="page-link" <?= $page === $i ? 'aria-current="page"' : '' ?> href="?p=<?= $i . $url_pre ?>"><?= $i ?></a>
                     </li>
                 <?php endfor; ?>
-                <li class="page-item <?php echo $page >= $total_pages ? 'disabled' : ''; ?>">
-                    <a class="page-link" href="?p=<?php echo $page+1 . $url_pre; ?>"><i class="fas fa-chevron-right"></i></a>
-                </li>
+                <?php if ($page < $total_pages): ?>
+                    <li class="page-item"><a class="page-link" aria-label="<?= e(__('next_page')) ?>" href="?p=<?= ($page + 1) . $url_pre ?>">›</a></li>
+                <?php endif; ?>
             </ul>
         </nav>
         <?php endif; ?>
@@ -267,14 +281,14 @@ $catalog_import_success = isset($_GET['catalog_imported']);
                             <label class="form-label"><?php echo __('buy_price'); ?></label>
                             <div class="input-group">
                                 <input type="number" name="cost_price" class="form-control" step="0.01">
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label"><?php echo __('sell_price'); ?></label>
                             <div class="input-group">
                                 <input type="number" name="sale_price" class="form-control" step="0.01">
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                         <div class="col-md-12">
@@ -328,13 +342,6 @@ $catalog_import_success = isset($_GET['catalog_imported']);
 </div>
 
 <script nonce="<?php echo e(crmCspNonce()); ?>">
-$(document).ready(function() {
-    $('.select2-filter').select2({
-        width: '100%',
-        dropdownParent: $('#filterPanel')
-    });
-});
-
 function deletePart(id) {
     showConfirm(<?php echo json_encode(__('confirm_delete_inventory'), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>, function() {
         $.post('api/delete_inventory.php', {id: id, csrf_token: <?php echo json_encode($_SESSION['csrf_token'] ?? '', JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE); ?>}, function(res) {

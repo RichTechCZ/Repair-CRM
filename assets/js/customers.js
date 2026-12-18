@@ -492,12 +492,21 @@
         return window.crmFetchJson('api/get_customer_orders.php?' + query);
     }
 
+    function showRepairLoading() {
+        const wrap = document.getElementById('ccRepairsList');
+        wrap.setAttribute('aria-busy', 'true');
+        const status = el('div', 'text-secondary', t('loading_text'));
+        status.setAttribute('role', 'status');
+        wrap.replaceChildren(status);
+    }
+
     async function loadRepairs(append = false) {
+        clearTimeout(searchTimer);
         const card = activeCardData;
         if (!card) return;
         const seq = ++repairsSequence;
         const wrap = document.getElementById('ccRepairsList');
-        wrap.textContent = t('loading_text');
+        showRepairLoading();
         try {
             const result = await cardRequest(card, 'repairs', {
                 q: activeSearchQuery, category: activeFilter, offset: append ? card.orders.length : 0
@@ -506,16 +515,19 @@
             card.orders = append ? card.orders.concat(result.orders) : result.orders;
             card.has_more = result.has_more;
             renderRepairsList();
-        } catch (err) {
+        } catch {
             if (card === activeCardData && seq === repairsSequence) {
-                wrap.textContent = err.message;
-                addLoadButton(wrap, () => loadRepairs(append));
+                wrap.setAttribute('aria-busy', 'false');
+                const alert = el('div', 'text-danger', t('error_loading_data'));
+                alert.setAttribute('role', 'alert');
+                wrap.replaceChildren(alert);
+                addLoadButton(wrap, () => loadRepairs(append), t('retry'));
             }
         }
     }
 
-    function addLoadButton(wrap, action) {
-        const btn = el('button', 'btn btn-sm btn-outline-secondary', t('load_more'));
+    function addLoadButton(wrap, action, label = t('load_more')) {
+        const btn = el('button', 'btn btn-sm btn-outline-secondary', label);
         btn.type = 'button';
         btn.addEventListener('click', action);
         wrap.appendChild(btn);
@@ -538,7 +550,7 @@
         } catch (err) {
             if (card === activeCardData) {
                 wrap.textContent = err.message;
-                addLoadButton(wrap, () => loadTab(section, append));
+                addLoadButton(wrap, () => loadTab(section, append), t('retry'));
             }
         } finally {
             card[section + 'Busy'] = false;
@@ -605,6 +617,7 @@
     function renderRepairsList() {
         const listWrap = document.getElementById('ccRepairsList');
         if (!listWrap || !activeCardData) return;
+        listWrap.setAttribute('aria-busy', 'false');
         listWrap.replaceChildren();
 
         const orders = Array.isArray(activeCardData.orders) ? activeCardData.orders : [];
@@ -618,6 +631,7 @@
         document.querySelectorAll('#ccRepairFilters .customer-filter-pill').forEach(function (pill) {
             const key = pill.dataset.filter || 'all';
             pill.classList.toggle('is-active', key === activeFilter);
+            pill.setAttribute('aria-pressed', String(key === activeFilter));
             const badge = pill.querySelector('.customer-filter-pill__count');
             if (badge && Object.prototype.hasOwnProperty.call(counts, key)) {
                 badge.textContent = String(counts[key]);
@@ -761,16 +775,17 @@
                 btn.type = 'button';
                 btn.addEventListener('click', async () => {
                     const card = activeCardData;
+                    const seq = repairsSequence;
                     btn.disabled = true;
                     try {
                         const result = await cardRequest(card, 'detail', { order_id: orderId });
-                        if (card !== activeCardData) return;
+                        if (card !== activeCardData || seq !== repairsSequence) return;
                         if (!result.orders.length) throw new Error(t('error_loading_data'));
                         Object.assign(order, result.orders[0], { detailLoaded: true });
                         renderRepairsList();
                     } catch (err) {
                         btn.disabled = false;
-                        if (card === activeCardData) showCustomersToast(err.message, 'danger');
+                        if (card === activeCardData && seq === repairsSequence) showCustomersToast(err.message, 'danger');
                     }
                 });
                 body.appendChild(btn);
@@ -1287,6 +1302,7 @@
                 }
                 if (!reopenCustomerAfterPreview) {
                     requestCounter++;
+                    clearTimeout(searchTimer);
                     activeCardData = null;
                     activeCustomerId = null;
                     updateUrlCustomerId(null);
@@ -1355,6 +1371,7 @@
             repairSearchInput.addEventListener('input', function () {
                 activeSearchQuery = repairSearchInput.value || '';
                 repairsSequence++;
+                showRepairLoading();
                 clearTimeout(searchTimer);
                 searchTimer = setTimeout(loadRepairs, 220);
             });

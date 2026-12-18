@@ -21,6 +21,84 @@ function readRow(query) {
     return JSON.parse(fixture('echo json_encode($pdo->query(' + JSON.stringify(query) + ')->fetch());'));
 }
 
+async function checkSearch(page, role) {
+    await page.goto('/index.php?lang=ru');
+    await page.fill('#globalSearch', '#401');
+    await Promise.all([page.waitForNavigation(), page.press('#globalSearch', 'Enter')]);
+    assert.deepEqual(await page.locator('.work-queue-table .mobile-order-link').allTextContents(), ['#401']);
+    await page.goto('/orders.php?search=%23401&filter=Ready&p=999');
+    assert.equal(await page.locator('.order-list-table .empty-state').count(), 1);
+    await page.locator('a.summary-chip').click();
+    assert.equal(await page.inputValue('#ordersSearch'), '#401');
+    assert.deepEqual(await page.locator('.order-list-table .mobile-order-link').allTextContents(), ['#401']);
+    await page.goto('/orders.php?search=%23101');
+    assert.equal(await page.locator('.order-list-table .mobile-order-link').count(), role === 'admin' ? 1 : 0);
+    for (const path of ['orders.php?search[]=x', 'api/search_customers.php?q[]=x',
+        'api/get_device_models.php?term[]=x', 'api/search_inventory.php?page=999999999999999999999']) {
+        assert.equal((await page.request.get('/' + path)).status(), 400, path);
+    }
+    const details = await page.request.get('/api/get_order_details.php?id=101');
+    assert.equal(details.status(), role === 'admin' ? 200 : 404);
+    const own = await (await page.request.get('/api/get_order_details.php?id=401')).json();
+    assert.ok(own.success && !('pin_code' in own.order));
+    assert.equal('extra_expenses' in own.order, role === 'admin');
+    const picker = await page.request.get('/api/search_customers.php?q=%25');
+    assert.deepEqual((await picker.json()).results, []);
+    await page.goto('/settings.php?tab=system');
+    assert.equal(await page.locator('[name=clear_logs]').count(), role === 'admin' ? 1 : 0);
+    assert.equal(await page.locator('[name=update_integrations]').count(), role === 'admin' ? 1 : 0);
+    const invalid = await page.request.post('/api/backup_db.php', { form: { 'csrf_token[]': 'x' } });
+    assert.equal(invalid.status(), 403);
+    if (role === 'tech') return;
+
+    await page.goto('/customers.php?type=private&sort=recent&activity=active&search=' + 'W'.repeat(190));
+    for (const width of [320, 375, 768, 1440]) {
+        await page.setViewportSize({ width, height: 812 });
+        await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+    }
+    await page.fill('#globalSearch', 'novak');
+    await Promise.all([page.waitForNavigation(), page.press('#globalSearch', 'Enter')]);
+    const query = new URL(page.url()).searchParams;
+    assert.deepEqual(['type', 'sort', 'activity'].map(key => query.get(key)), ['private', 'recent', 'active']);
+    await page.goto('/customers.php?customer_id=1&lang=ru');
+    const repairs = page.locator('#ccRepairsList');
+    await repairs.locator('.customer-repair-item').first().waitFor();
+    await page.route('**/api/get_customer_orders.php?*section=repairs*', route => route.abort(), { times: 1 });
+    await page.fill('#ccRepairSearchInput', '#401');
+    await repairs.locator('[role=alert]').waitFor();
+    await repairs.getByRole('button', { name: 'Повторить' }).click();
+    await repairs.locator('.customer-repair-item').first().waitFor();
+    assert.equal(await repairs.locator('.customer-repair-item').count(), 1);
+    assert.match(await repairs.innerText(), /#401/);
+    // Deliver the older response last. It must not replace the results of the newer query.
+    let release;
+    const delayed = new Promise(resolve => { release = resolve; });
+    const slowRoute = '**/api/get_customer_orders.php?*section=repairs*q=*403*';
+    await page.route(slowRoute, async route => {
+        await delayed;
+        await route.continue();
+    }, { times: 1 });
+    const started = page.waitForRequest(slowRoute);
+    await page.fill('#ccRepairSearchInput', '#403');
+    await started;
+    await page.fill('#ccRepairSearchInput', '#101');
+    await repairs.getByText('#101', { exact: true }).first().waitFor();
+    const finished = page.waitForResponse(slowRoute);
+    release();
+    await (await finished).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.match(await repairs.innerText(), /#101/);
+    assert.doesNotMatch(await repairs.innerText(), /#403/);
+    await page.goto('/inventory.php?min_price=0&max_price=1000&search=0');
+    await page.setViewportSize({ width: 768, height: 812 });
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth);
+    assert.equal(await page.locator('#filterPanel.show').count(), 1);
+    await page.fill('#globalSearch', '1');
+    await Promise.all([page.waitForNavigation(), page.press('#globalSearch', 'Enter')]);
+    assert.equal(await page.inputValue('#inventory_min_price'), '0');
+    assert.match(await page.locator('tbody').first().innerText(), /Display/);
+}
+
 async function run() {
     fixture(`
         $hash = password_hash(getenv('CRM_QA_PASSWORD'), PASSWORD_DEFAULT);
@@ -46,6 +124,8 @@ async function run() {
             await page.fill('#login_username', 'fixture_' + role);
             await page.fill('#login_password', password);
             await Promise.all([page.waitForURL(/index\.php/), page.click('button[type=submit]')]);
+            await checkSearch(page, role);
+            console.log('Search, filters and settings access passed for ' + role);
             await require('./order-copy.cjs')(page, role);
             for (const lang of ['ru', 'cs']) {
                 for (const path of ['edit_order.php?id=401', ...(role === 'admin' ? ['inventory.php?'] : [])]) {

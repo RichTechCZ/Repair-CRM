@@ -7,30 +7,28 @@ api_bootstrap([
     'rate' => 'get_order_details',
 ]);
 
-$id = $_GET['id'] ?? null;
-if (!$id) {
-    echo json_encode(['success' => false, 'message' => __('missing_id')]);
-    exit;
+$id = filter_input(INPUT_GET, 'id', FILTER_VALIDATE_INT);
+if (!$id || $id < 1) {
+    api_json_exit(['success' => false, 'message' => __('missing_id')], 400);
 }
 
 try {
-    $stmt = $pdo->prepare("SELECT o.*, c.first_name, c.last_name, c.phone, t.name as tech_name 
-                           FROM orders o 
-                           JOIN customers c ON o.customer_id = c.id 
-                           LEFT JOIN technicians t ON o.technician_id = t.id
-                           WHERE o.id = ?");
-    $stmt->execute([$id]);
-    $order = $stmt->fetch();
-
-    if (!$order) {
-        echo json_encode(['success' => false, 'message' => 'Order not found']);
-        exit;
+    $admin = hasPermission('admin_access');
+    $sql = "SELECT o.*, c.first_name, c.last_name, c.phone, t.name AS tech_name
+            FROM orders o
+            JOIN customers c ON o.customer_id = c.id
+            LEFT JOIN technicians t ON o.technician_id = t.id
+            WHERE o.id = ?";
+    $params = [$id];
+    if (!$admin) {
+        $sql .= ' AND o.technician_id = ?';
+        $params[] = currentTechnicianId();
     }
-
-    if (!currentUserCanViewOrder($id)) {
-        http_response_code(403);
-        echo json_encode(['success' => false, 'message' => __('access_denied_msg')]);
-        exit;
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $order = $stmt->fetch();
+    if (!$order) {
+        api_json_exit(['success' => false, 'message' => __('order_not_found')], 404);
     }
 
     unset($order['pin_code'], $order['pin_code_encrypted']);
@@ -57,13 +55,19 @@ try {
     );
     $stmt->execute([$id]);
     $items = $stmt->fetchAll();
+    if (!$admin) {
+        unset($order['extra_expenses']);
+        foreach ($items as $index => $item) {
+            unset($items[$index]['cost_price']);
+        }
+    }
 
     echo json_encode([
         'success' => true,
         'order' => $order,
         'attachments' => $attachments,
         'items' => $items,
-        'role' => hasPermission('admin_access') ? 'admin' : 'technician'
+        'role' => $admin ? 'admin' : 'technician'
     ]);
 
 } catch (Exception $e) {

@@ -16,19 +16,15 @@ if (!$order_id || !$created_at || !$updated_at) {
     api_json_exit(['success' => false, 'message' => __('missing_data')]);
 }
 
-if (!currentUserCanEditOrder($order_id)) {
-    http_response_code(403);
-    api_json_exit(['success' => false, 'message' => __('access_denied_msg')]);
-}
-
 try {
     $pdo->beginTransaction();
 
     $stmt = $pdo->prepare('SELECT id, status, shipping_date, updated_at FROM orders WHERE id = ? FOR UPDATE');
     $stmt->execute([$order_id]);
     $order = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$order) {
-        throw new Exception('Order not found');
+    if (!$order || !currentUserCanEditOrder($order_id)) {
+        $pdo->rollBack();
+        api_json_exit(['success' => false, 'message' => __('access_denied_msg')], 403);
     }
     $canonical = canonicalOrderStatus((string)$order['status']);
     OrderStatusService::assertClosedOrderEditable($canonical, hasPermission('admin_access'));

@@ -141,14 +141,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     <label class="form-label"><?php echo __('buy_price'); ?></label>
                     <div class="input-group">
                         <input type="number" name="cost_price" class="form-control" step="0.01" min="0" value="<?php echo htmlspecialchars((string)$item['cost_price']); ?>">
-                        <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                        <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                     </div>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label"><?php echo __('sell_price'); ?></label>
                     <div class="input-group">
                         <input type="number" name="sale_price" class="form-control" step="0.01" min="0" value="<?php echo htmlspecialchars((string)$item['sale_price']); ?>">
-                        <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                        <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                     </div>
                 </div>
                 <div class="col-12">

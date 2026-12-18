@@ -826,22 +826,6 @@ function announceStatus(message) {
 }
 
 /**
- * Trigger a file download using a temporary anchor.
- */
-function triggerDownload(url) {
-    if (!url) return;
-
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = '';
-    link.target = '_blank';
-    link.rel = 'noopener';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-}
-
-/**
  * Shared phone QR popover controller for links in the CRM shell and customer cards.
  * Hover, click, and keyboard open the same local SVG QR; Escape restores focus.
  */

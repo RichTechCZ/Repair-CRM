@@ -113,6 +113,9 @@ $lang_data = [
         'status_issued_without_repair' => 'Выдан без ремонта',
         'status_repair_cancelled' => 'Ремонт отменён',
         'language' => 'Язык',
+        'invalid_request' => 'Проверьте параметры поиска.',
+        'retry' => 'Повторить',
+        'backup_conflict' => 'Копия с этим именем уже существует. Повторите через секунду.',
         'phone' => 'Телефон',
         'address' => 'Адрес',
         'problem' => 'Описание проблемы',
@@ -981,6 +984,9 @@ $lang_data = [
         'collected' => 'Vydáno',
         'cancelled' => 'Zrušeno',
         'language' => 'Jazyk',
+        'invalid_request' => 'Zkontrolujte parametry vyhledávání.',
+        'retry' => 'Zkusit znovu',
+        'backup_conflict' => 'Záloha s tímto názvem již existuje. Zkuste to za sekundu.',
         'phone' => 'Telefon',
         'address' => 'Adresa',
         'problem' => 'Popis závady',
@@ -1840,7 +1846,7 @@ function __($key, $override_lang = null) {
     $lang = 'ru';
     if ($override_lang) {
         $lang = $override_lang;
-    } elseif (isset($_GET['lang']) && in_array(strtolower($_GET['lang']), ['ru', 'cs'])) {
+    } elseif (is_string($_GET['lang'] ?? null) && in_array(strtolower($_GET['lang']), ['ru', 'cs'], true)) {
         $lang = strtolower($_GET['lang']);
     } elseif (isset($_SESSION['lang'])) {
         $lang = $_SESSION['lang'];

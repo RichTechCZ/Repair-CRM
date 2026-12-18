@@ -22,13 +22,16 @@ $filePath = $backupDir . $filename;
 
 $handle = null;
 try {
-    $handle = fopen($filePath, 'x+b');
+    $handle = @fopen($filePath, 'x+b');
     if ($handle === false) {
+        if (is_file($filePath)) {
+            api_json_exit(['success' => false, 'message' => __('backup_conflict')], 409);
+        }
         throw new RuntimeException('Unable to create backup file.');
     }
     @chmod($filePath, 0600);
     $write = static function (string $content) use ($handle): void {
-        if (fwrite($handle, $content) === false) {
+        if (fwrite($handle, $content) !== strlen($content)) {
             throw new RuntimeException('Failed to write backup file.');
         }
     };
@@ -83,7 +86,9 @@ try {
 
     $write("\nSET FOREIGN_KEY_CHECKS=1;\n");
     $pdo->commit();
-    fflush($handle);
+    if (!fflush($handle)) {
+        throw new RuntimeException('Failed to flush backup file.');
+    }
     fclose($handle);
     $handle = null;
 
@@ -99,12 +104,11 @@ try {
         $pdo->rollBack();
     }
     if (is_resource($handle)) {
+        // Only the request that acquired the exclusive handle owns the file.
         fclose($handle);
-    }
-    if (is_file($filePath)) {
         @unlink($filePath);
     }
     error_log('backup_db error: ' . $e->getMessage());
-    echo json_encode(['success' => false, 'message' => publicExceptionMessage($e)]);
+    api_json_exit(['success' => false, 'message' => publicExceptionMessage($e)], 500);
 }
 ?>

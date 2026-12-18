@@ -45,6 +45,9 @@ Root AGENTS.md -> api/AGENTS.md
 - `public_order_status.php` is unauthenticated JSON for the public status UI: rate-limited, accepts only the 8-char `public_status_token`, and returns non-sensitive fields only (no PIN, phone, notes, costs, or customer name). The customer-facing page is root `status.php` on app.servis.expert.
 - `copy_order.php` / `get_order.php` are authenticated GET helpers for the new-order form. They must not return device PIN (encrypted or decrypted). Prefer `api_bootstrap()`.
 - `download_backup.php` requires `admin_access` and a valid CSRF token (query/body) even for GET downloads.
+- Backup creation owns only the file it opened exclusively. Reject a same-second collision with HTTP 409 and leave the existing dump intact.
+- Search endpoints validate UTF-8 scalar parameters and safe page offsets. Select2 customer and stock pickers fetch one extra row for pagination. Malformed queries and storage errors use HTTP errors, separate from valid empty results.
+- get_order_details.php limits the query to the authorized owner, returns 404 for absent or inaccessible orders and omits purchase costs and extra expenses for scoped technicians. Check date-edit ownership after locking the order.
 - Inventory write validation: quantities are non-negative integers; money values finite and non-negative.
 
 ## Work Guidance

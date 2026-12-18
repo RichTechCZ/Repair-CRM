@@ -6,6 +6,10 @@ if (!hasPermission('edit_customers')) {
     header('Location: index.php');
     exit;
 }
+$filter_type = in_array($_GET['type'] ?? '', ['private', 'company'], true) ? $_GET['type'] : '';
+$filter_activity = ($_GET['activity'] ?? '') === 'active' ? 'active' : '';
+$sort = in_array($_GET['sort'] ?? '', ['name', 'recent', 'orders'], true) ? $_GET['sort'] : 'name';
+$searchFilters = ['type' => $filter_type, 'activity' => $filter_activity, 'sort' => $sort === 'name' ? '' : $sort];
 require_once 'includes/header.php';
 
 $customers = [];
@@ -21,10 +25,7 @@ $overview_stats = [
     'total_active' => 0,
 ];
 
-$search = normalizeSearchQuery((string)($_GET['search'] ?? ''));
-$filter_type = in_array($_GET['type'] ?? '', ['private', 'company'], true) ? (string)$_GET['type'] : '';
-$filter_activity = ($_GET['activity'] ?? '') === 'active' ? 'active' : '';
-$sort = in_array($_GET['sort'] ?? '', ['name', 'recent', 'orders'], true) ? (string)$_GET['sort'] : 'name';
+$search = $searchValue;
 $is_admin_access = hasPermission('admin_access');
 $tech_scoped = isTechnicianScoped();
 $tech_id = currentTechnicianId();
@@ -106,7 +107,7 @@ if (isset($pdo)) {
         if ($search !== '') {
             $escaped = addcslashes($search, "\\%_");
             $term = "%{$escaped}%";
-            $phoneDigitsExpr = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(customers.phone, ''), ' ', ''), '+', ''), '-', ''), '(', ''), ')', ''), '.', '')";
+            $phoneDigitsExpr = crmPhoneDigitsSql('customers.phone');
             $search_clauses = [
                 'customers.first_name LIKE ?',
                 'customers.last_name LIKE ?',
@@ -120,7 +121,7 @@ if (isset($pdo)) {
             ];
             $search_params = [$term, $term, $term, $term, $term, $term, $term, $term, $term];
 
-            $digits = normalizePhoneForSearch($search);
+            $digits = crmPhoneQueryDigits($search);
             if (strlen($digits) >= 3) {
                 $search_clauses[] = "{$phoneDigitsExpr} LIKE ?";
                 $search_params[] = '%' . addcslashes($digits, "\\%_") . '%';
@@ -295,6 +296,9 @@ if (isset($pdo)) {
         }
     } catch (PDOException $e) {
         error_log('customers.php: ' . $e->getMessage());
+        echo '<div role="alert" class="alert alert-danger">' . e(__('error_loading_data')) . '</div>';
+        require 'includes/footer.php';
+        return;
     }
 }
 
@@ -700,11 +704,11 @@ $hasActiveFilters = ($search !== '' || $filter_type !== '' || $filter_activity !
                                 </div>
                                 <label for="ccRepairSearchInput" class="visually-hidden"><?php echo e(__('search_customer_repairs_placeholder')); ?></label>
                                 <input type="search"
-                                       id="ccRepairSearchInput"
+                                       id="ccRepairSearchInput" maxlength="512"
                                        class="form-control customer-repairs-search"
                                        placeholder="<?php echo e(__('search_customer_repairs_placeholder')); ?>">
                             </div>
-                            <div class="customer-repairs-list" id="ccRepairsList"></div>
+                            <div class="customer-repairs-list" id="ccRepairsList" aria-busy="false"></div>
                         </div>
 
                         <div class="tab-pane fade" id="ccPaneDevices" role="tabpanel" aria-labelledby="ccTabDevices">
@@ -977,6 +981,7 @@ $customersConfig = [
         'clear_filter' => __('clear_filter'),
         'loading_text' => __('loading_text'),
         'error_loading_data' => __('error_loading_data'),
+        'retry' => __('retry'),
         'enter_ico_prompt' => __('enter_ico_prompt'),
         'ares_data_not_found' => __('ares_data_not_found'),
         'ares_fetch_error' => __('ares_fetch_error'),

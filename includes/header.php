@@ -55,6 +55,13 @@ if ($page == 'reports.php') {
 ?>
 <?php
 
+$searchValue = $_GET['search'] ?? '';
+if (!crmValidSearchTerm($searchValue)) {
+    http_response_code(400);
+    exit(e(__('invalid_request')));
+}
+$searchValue = normalizeSearchQuery($searchValue);
+
 // Resolve page title early so <title> is contextual (Trunk Test / browser tabs).
 $company_name = (string)get_setting('company_name', 'Repair CRM');
 $current_page = basename($_SERVER['SCRIPT_NAME']);
@@ -358,9 +365,14 @@ $user_initial = mb_strtoupper(mb_substr((string)($_SESSION['full_name'] ?? 'U'),
             <?php if ($show_topbar_search): ?>
             <form action="<?php echo e($search_action); ?>" method="GET" class="topbar-search" role="search">
                 <label for="globalSearch" class="visually-hidden"><?php echo e(__('search_placeholder')); ?></label>
+                <?php foreach ($searchFilters ?? [] as $key => $value): ?>
+                    <?php if ($value !== ''): ?>
+                        <input type="hidden" name="<?= e($key) ?>" value="<?= e($value) ?>">
+                    <?php endif; ?>
+                <?php endforeach; ?>
                 <div class="search-shell">
                     <span class="search-shell__icon" aria-hidden="true"></span>
-                    <input id="globalSearch" type="search" name="search" class="form-control" placeholder="<?php echo e($search_placeholder); ?>" value="<?php echo e($_GET['search'] ?? ''); ?>">
+                    <input id="globalSearch" type="search" name="search" maxlength="512" class="form-control" placeholder="<?php echo e($search_placeholder); ?>" value="<?php echo e($searchValue); ?>">
                     <button class="btn btn-primary btn-sm px-3" type="submit" aria-label="<?php echo e(__('search_btn')); ?>"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>
                 </div>
             </form>

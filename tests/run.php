@@ -620,6 +620,21 @@ assertTrue(
         && strpos($functionsSource, "COALESCE({\$orderAlias}.pin_code") === false,
     'global order search must use indexed full-text/prefix paths, support serial fragments, and exclude encrypted PINs'
 );
+foreach (['%', '_', '\\', "O'Neil", 'A&B', 'A_5%', 'C++'] as $literal) {
+    $parts = buildOrderSearchQueryParts($literal);
+    assertTrue(in_array('%' . addcslashes($literal, "\\%_") . '%', $parts['where_params'], true)
+        && !$parts['uses_optional_indexes'], 'literal punctuation must not disappear or expand into a different word');
+}
+assertSameValue([], buildOrderSearchQueryParts(" \t\u{00a0} ")['where_clauses'], 'blank Unicode input shows the directory');
+assertTrue(buildOrderSearchQueryParts(';;;')['where_clauses'] !== [], 'nonempty separator-only queries must never list everything');
+assertTrue(!in_array('%13%', buildOrderSearchQueryParts('A13')['where_params'], true),
+    'model digits must not turn into a phone match');
+assertSameValue(1, count(buildOrderSearchQueryParts('0088 0088')['where_clauses']), 'duplicate tokens must be bounded');
+assertTrue(!crmValidSearchTerm([]) && !crmValidSearchTerm("\xFF")
+    && !crmValidSearchTerm(str_repeat('я', 513)) && crmValidSearchTerm(str_repeat('я', 512)),
+    'search parameters must be bounded UTF-8 strings');
+assertSameValue('', crmPhoneQueryDigits('AB1234'), 'do not search the phone by serial digits');
+assertSameValue('420123456789', crmPhoneQueryDigits('+420 (123) 456-789'), 'phone queries support formatting');
 $serialSearch = buildOrderSearchQueryParts('EXP-1718', 'o', 'c', 't');
 $serialContainsParams = array_values(array_filter(
     $serialSearch['where_params'],
@@ -901,6 +916,17 @@ assertTrue(
         && strpos($settingsSource, 'drop_pending_updates') === false,
     'saving integrations must re-register the webhook with its secret token'
 );
+assertTrue(str_contains($settingsSource, "error_type <> 'audit'")
+    && str_contains($settingsSource, "form.method = 'post'")
+    && !str_contains($settingsSource, "'csrf_token='"),
+    'clearing logs keeps audit records and backup download tokens stay out of URLs');
+assertTrue(str_contains($backupApiSource, 'if (is_resource($handle))')
+    && !str_contains($backupApiSource, "if (is_file(\$filePath)) {\n        @unlink"),
+    'failed exclusive creation must not delete an existing backup');
+assertTrue(str_contains($reportsPageSource, "crmJsText(get_setting('currency', 'Kč'))"),
+    'the currency setting must be escaped inside report scripts');
+assertTrue(strpos($dateEndpoint, 'FOR UPDATE') < strpos($dateEndpoint, 'currentUserCanEditOrder($order_id)'),
+    'order date updates must verify ownership after locking the order');
 $configSource = (string)file_get_contents(__DIR__ . '/../includes/config.php');
 assertTrue(
     strpos($configSource, 'SELECT is_active FROM technicians') !== false,

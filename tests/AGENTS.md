@@ -27,6 +27,7 @@ Root AGENTS.md -> tests/AGENTS.md
 - Prefer direct behavior assertions; use source-level checks only when an endpoint cannot be bootstrapped without infrastructure.
 
 - MyInvoice integration checks use a local stub for failed issue retries and uncertain creation outcomes.
+- Run the search SQL fixtures in integration_mysql.php before browser.cjs. Cover literal symbols, formatted phones, company names, role scoping and page bounds. Browser checks cover settings visibility, filtered searches, delayed responses, retry after network failure and compact layouts.
 
 ## Verification
 

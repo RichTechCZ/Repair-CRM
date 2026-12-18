@@ -397,8 +397,8 @@ final class TelegramBotRouter
                     return;
                 }
 
-                $stmt = $pdo->prepare("SELECT id, part_name, sku, quantity, sale_price FROM inventory WHERE part_name LIKE ? OR sku LIKE ? ORDER BY quantity DESC LIMIT 8");
-                $param = "%{$text}%";
+                $stmt = $pdo->prepare("SELECT id, part_name, sku, quantity, sale_price FROM inventory WHERE part_name LIKE ? OR sku LIKE ? ORDER BY quantity DESC, id DESC LIMIT 8");
+                $param = '%' . addcslashes($text, "\\%_") . '%';
                 $stmt->execute([$param, $param]);
                 $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -1504,7 +1504,7 @@ final class TelegramBotRouter
 
     public static function executeOrderSearch(PDO $pdo, $chatId, array $user, string $query): void
     {
-        $techId = !empty($user['is_admin']) ? null : $user['technician_id'];
+        $techId = !empty($user['is_admin']) ? null : (int)($user['technician_id'] ?? 0);
         $result = searchOrdersList($pdo, $query, $techId, null, 6, 0, false);
         $orders = $result['orders'] ?? [];
 

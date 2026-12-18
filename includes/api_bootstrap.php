@@ -149,3 +149,24 @@ function api_exception_exit(Throwable $e, int $status = 200): void {
     }
     api_json_exit(['success' => false, 'message' => publicExceptionMessage($e)], $status === 200 ? 200 : $status);
 }
+
+/** Reject malformed picker filters before they reach string and SQL functions. */
+function api_search_term(string $key = 'q'): string
+{
+    $term = $_GET[$key] ?? '';
+    if (!crmValidSearchTerm($term)) {
+        api_json_exit(['success' => false, 'message' => __('invalid_request')], 400);
+    }
+    return trim($term);
+}
+
+function api_search_offset(int $pageSize): int
+{
+    $page = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1, 'max_range' => intdiv(PHP_INT_MAX, $pageSize)],
+    ]);
+    if (!$page) {
+        api_json_exit(['success' => false, 'message' => __('invalid_request')], 400);
+    }
+    return ($page - 1) * $pageSize;
+}

@@ -8,20 +8,24 @@ api_bootstrap([
     'json' => true,
 ]);
 
-$term = trim($_GET['q'] ?? '');
-$page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
+$term = api_search_term();
 $per_page = 20;
-$offset = ($page - 1) * $per_page;
+$offset = api_search_offset($per_page);
 
 $params = [];
 $where_parts = [];
 $order_by = 'created_at DESC, id DESC';
 
 if ($term !== '') {
-    $like = '%' . $term . '%';
-    $exact_id = preg_match('/^\d+$/', $term) ? (int)$term : null;
+    $like = '%' . addcslashes($term, "\\%_") . '%';
+    $exact_id = preg_match('/^\d{1,10}$/', $term) ? (int)$term : null;
     $search_sql = "(first_name LIKE ? OR last_name LIKE ? OR phone LIKE ? OR company LIKE ? OR CONCAT_WS(' ', first_name, last_name) LIKE ? OR CONCAT_WS(' ', last_name, first_name) LIKE ?";
     $params = [$like, $like, $like, $like, $like, $like];
+    $digits = crmPhoneQueryDigits($term);
+    if (strlen($digits) >= 3) {
+        $search_sql .= ' OR ' . crmPhoneDigitsSql('phone') . ' LIKE ?';
+        $params[] = '%' . $digits . '%';
+    }
     if ($exact_id !== null) {
         $search_sql .= " OR id = ?";
         $params[] = $exact_id;
@@ -40,16 +44,17 @@ if (isTechnicianScoped()) {
 $where = $where_parts ? ('WHERE ' . implode(' AND ', $where_parts)) : '';
 
 try {
-    $count_sql = "SELECT COUNT(*) FROM customers $where";
-    $stmt = $pdo->prepare($count_sql);
-    $stmt->execute($params);
-    $total = (int)$stmt->fetchColumn();
-
-    $sql = "SELECT id, first_name, last_name, phone, company FROM customers $where ORDER BY $order_by LIMIT $per_page OFFSET $offset";
+    // Select2 needs only a continuation flag. Avoid a COUNT scan on each keystroke.
+    $fetch_limit = $per_page + 1;
+    $sql = "SELECT id, first_name, last_name, phone, company FROM customers $where ORDER BY $order_by LIMIT $fetch_limit OFFSET $offset";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
+    $more = count($rows) > $per_page;
+    if ($more) {
+        array_pop($rows);
+    }
     $results = [];
     foreach ($rows as $r) {
         $name = trim(($r['last_name'] ?? '') . ' ' . ($r['first_name'] ?? ''));
@@ -69,9 +74,9 @@ try {
 
     api_json_exit([
         'results' => $results,
-        'pagination' => ['more' => (($offset + $per_page) < $total)]
+        'pagination' => ['more' => $more]
     ]);
 } catch (Exception $e) {
     error_log('search_customers: ' . $e->getMessage());
-    api_json_exit(['results' => [], 'pagination' => ['more' => false]]);
+    api_json_exit(['results' => [], 'pagination' => ['more' => false]], 500);
 }

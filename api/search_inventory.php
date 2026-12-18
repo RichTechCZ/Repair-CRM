@@ -13,15 +13,14 @@ api_bootstrap([
 
 const CRM_INVENTORY_SEARCH_PAGE = 30;
 
-$term = trim((string)($_GET['q'] ?? ''));
-$page = max(1, (int)($_GET['page'] ?? 1));
-$offset = ($page - 1) * CRM_INVENTORY_SEARCH_PAGE;
+$term = api_search_term();
+$offset = api_search_offset(CRM_INVENTORY_SEARCH_PAGE);
 
 $where = '';
 $params = [];
 if ($term !== '') {
     // Prefix match on the indexed part name, infix on SKU fragments operators paste.
-    $like = addcslashes(mb_substr($term, 0, 100), '\\%_');
+    $like = addcslashes($term, '\\%_');
     $where = 'WHERE part_name LIKE ? OR sku LIKE ?';
     $params = [$like . '%', '%' . $like . '%'];
 }

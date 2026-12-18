@@ -105,7 +105,7 @@ try {
         if (isset($categories[$category])) {
             $orderSql .= ' AND ' . buildStatusInCondition('o.status', $categories[$category], $orderParams);
         }
-        $q = trim((string)($_GET['q'] ?? ''));
+        $q = api_search_term();
         if ($q !== '') {
             $orderSql .= " AND (LOCATE(?, CONCAT_WS(' ', CONCAT('#',o.id),o.device_brand,o.device_model,o.device_type,o.serial_number,o.serial_number_2,o.problem_description,o.technician_notes,t.name,o.status)) > 0 OR EXISTS
                 (SELECT 1 FROM order_items oi LEFT JOIN inventory i ON i.id=oi.inventory_id WHERE oi.order_id=o.id AND LOCATE(?,COALESCE(NULLIF(oi.part_name,''),i.part_name,''))>0)";

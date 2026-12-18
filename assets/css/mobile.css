@@ -89,6 +89,17 @@ a, button, input, select, textarea, label, summary, [role="button"] {
     min-height: var(--tap-min);
 }
 
+.customer-filter-pill,
+.customer-filter-chip,
+a.summary-chip,
+input.customer-repairs-search {
+    min-height: var(--tap-min) !important;
+}
+
+input.customer-repairs-search {
+    font-size: 16px !important;
+}
+
 .btn-sm {
     padding-inline: 0.8rem;
 }

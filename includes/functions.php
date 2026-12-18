@@ -710,18 +710,14 @@ function getDeviceModels($brand = null, string $term = '', int $limit = 50): arr
 
     if ($term !== '') {
         $sql .= ' AND model_name LIKE ?';
-        $params[] = '%' . $term . '%';
+        $params[] = '%' . addcslashes($term, "\\%_") . '%';
     }
 
     $sql .= ' ORDER BY usage_count DESC, model_name ASC LIMIT ' . $limit;
 
-    try {
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
-    } catch (Exception $e) {
-        return [];
-    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
 function saveDeviceModelUsage(?string $brand, ?string $model): void {
@@ -772,20 +768,42 @@ function crmPhoneQrTrigger(?string $phone, string $classes = ''): string
 }
 
 function formatMoney($amount) {
-    global $pdo;
     $currency = get_setting('currency', 'Kč');
     return number_format((float)$amount, 2, '.', ' ') . ' ' . $currency;
 }
 
 function normalizeSearchQuery(string $search): string {
     $normalized = preg_replace('/\s+/u', ' ', trim($search));
-    return is_string($normalized) ? $normalized : trim($search);
+    return trim($normalized ?? $search);
+}
+
+function crmValidSearchTerm(mixed $value): bool
+{
+    return is_string($value) && mb_check_encoding($value, 'UTF-8') && mb_strlen($value) <= 512;
 }
 
 function normalizePhoneForSearch(string $phone): string
 {
     $digits = preg_replace('/\D+/', '', $phone);
     return is_string($digits) ? substr($digits, 0, 32) : '';
+}
+
+// Do not turn model names, email addresses or serials into unrelated phone queries.
+function crmPhoneQueryDigits(string $term): string
+{
+    return preg_match('/^\+?[\d().\/ -]+$/D', $term) ? normalizePhoneForSearch($term) : '';
+}
+
+function crmPhoneDigitsSql(string $column): string
+{
+    if (!preg_match('/^(?:[A-Za-z][A-Za-z0-9_]*\.)?phone$/D', $column)) {
+        throw new InvalidArgumentException('Invalid phone column.');
+    }
+    $expr = "COALESCE({$column}, '')";
+    foreach ([' ', '+', '-', '(', ')', '.', '/', ','] as $separator) {
+        $expr = "REPLACE({$expr}, '$separator', '')";
+    }
+    return $expr;
 }
 
 /**
@@ -892,35 +910,24 @@ function buildOrderSearchQueryParts(
         $parts['exact_id'] = (int)$matches[1];
     }
 
-    $rawTokens = preg_split('/[\s,;]+/u', $search) ?: [];
-    $tokens = [];
-    foreach ($rawTokens as $rawToken) {
-        $token = preg_replace('/[^\p{L}\p{N}@._+\/\-]+/u', '', trim($rawToken));
-        if (is_string($token) && $token !== '') {
-            $tokens[$token] = true;
-        }
-    }
-    $tokens = array_slice(array_keys($tokens), 0, 6);
-    if ($tokens === []) {
-        return $parts;
-    }
+    // Keep literal punctuation, including apostrophes, SQL wildcards and serial separators.
+    $rawTokens = preg_split('/[\s,;]+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [$search];
+    $tokens = array_slice(array_unique($rawTokens), 0, 6);
 
     $fullNameExpr = "TRIM(CONCAT_WS(' ', COALESCE({$customerAlias}.first_name, ''), COALESCE({$customerAlias}.last_name, '')))";
     $reverseNameExpr = "TRIM(CONCAT_WS(' ', COALESCE({$customerAlias}.last_name, ''), COALESCE({$customerAlias}.first_name, '')))";
     $brandModelExpr = "TRIM(CONCAT_WS(' ', COALESCE({$orderAlias}.device_brand, ''), COALESCE({$orderAlias}.device_model, '')))";
     $companyExpr = "COALESCE({$customerAlias}.company, '')";
     $emailExpr = "COALESCE({$customerAlias}.email, '')";
-    $phoneExpr = "COALESCE({$customerAlias}.phone, '')";
-    $phoneDigitsExpr = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE({$phoneExpr}, ' ', ''), '+', ''), '-', ''), '(', ''), ')', ''), '.', ''), '/', ''), ',', '')";
-    $techNameExpr = "COALESCE({$techAlias}.name, '')";
+    $phoneDigitsExpr = crmPhoneDigitsSql("{$customerAlias}.phone");
     $orderMatch = "MATCH({$orderAlias}.device_brand, {$orderAlias}.device_model, {$orderAlias}.problem_description, {$orderAlias}.serial_number, {$orderAlias}.serial_number_2)";
     $customerMatch = "MATCH({$customerAlias}.first_name, {$customerAlias}.last_name, {$customerAlias}.company, {$customerAlias}.phone)";
     $technicianMatch = "MATCH({$techAlias}.name)";
-    $searchDigits = normalizePhoneForSearch($search);
+    $searchDigits = crmPhoneQueryDigits($search);
     $scoreParts = [];
 
     if ($parts['exact_id'] > 0) {
-        $scoreParts[] = "CASE WHEN {$orderAlias}.id = ? THEN 1400 ELSE 0 END";
+        $scoreParts[] = "CASE WHEN {$orderAlias}.id = ? THEN 2000 ELSE 0 END";
         $parts['score_params'][] = $parts['exact_id'];
     }
 
@@ -929,20 +936,16 @@ function buildOrderSearchQueryParts(
         // Serial/IMEI values are identifiers, not words: users often paste
         // a middle fragment or a value containing separators/spaces.
         $serialLike = '%' . $escapedToken . '%';
-        $textLike = $serialLike;
-        $digitToken = preg_replace('/\D+/', '', $token);
-        $booleanWord = preg_replace('/[^\p{L}\p{N}]+/u', '', $token);
         $dateRange = parseOrderSearchDateRange($token);
         // Identifier-shaped queries (IMEI/S/N fragments) must work even when
         // an older production database has not yet built optional full-text
         // or phone-search indexes. The direct serial LIKE clauses below use
         // only the baseline orders columns.
-        $isIdentifierToken = is_string($digitToken) && strlen($digitToken) >= 4;
-        $isPhoneLikeToken = is_string($digitToken)
-            && strlen($digitToken) >= 4
-            && strlen($digitToken) <= 14
-            && $dateRange === null
-            && preg_match('/^[+\d().\/ -]+$/u', $token) === 1;
+        $isIdentifierToken = strlen(preg_replace('/\D+/', '', $token)) >= 4;
+        $phoneDigits = crmPhoneQueryDigits($token);
+        $isPhoneLikeToken = strlen($phoneDigits) >= 4
+            && strlen($phoneDigits) <= 14
+            && $dateRange === null;
         $tokenClauses = [
             "{$orderAlias}.serial_number LIKE ?",
             "{$orderAlias}.serial_number_2 LIKE ?",
@@ -953,36 +956,20 @@ function buildOrderSearchQueryParts(
             "{$customerAlias}.company LIKE ?",
             "{$customerAlias}.email LIKE ?",
             "{$customerAlias}.phone LIKE ?",
-            "{$phoneDigitsExpr} LIKE ?",
             "{$orderAlias}.problem_description LIKE ?",
             "{$orderAlias}.status LIKE ?",
             "{$techAlias}.name LIKE ?",
         ];
-        array_push(
-            $parts['where_params'],
-            $serialLike,
-            $serialLike,
-            $textLike,
-            $textLike,
-            $textLike,
-            $textLike,
-            $textLike,
-            $textLike,
-            $textLike,
-            $textLike,
-            $textLike,
-            $textLike,
-            $textLike
-        );
+        array_push($parts['where_params'], ...array_fill(0, count($tokenClauses), $serialLike));
 
         if (preg_match('/^\d{1,10}$/u', $token)) {
             $tokenClauses[] = "{$orderAlias}.id = ?";
             $parts['where_params'][] = (int)$token;
         }
 
-        if (is_string($digitToken) && $digitToken !== '') {
+        if ($phoneDigits !== '') {
             $tokenClauses[] = "{$phoneDigitsExpr} LIKE ?";
-            $parts['where_params'][] = '%' . addcslashes($digitToken, "\\%_") . '%';
+            $parts['where_params'][] = '%' . $phoneDigits . '%';
         }
 
         if ($dateRange !== null) {
@@ -991,35 +978,17 @@ function buildOrderSearchQueryParts(
             $parts['where_params'][] = $dateRange['end'];
         }
 
-        // A multi-word name, company, or device phrase is a useful boost while
-        // the per-token clauses below keep partial and mixed-field searches
-        // working (for example: "Apple iPhone 13").
-        if ($tokenIndex === 0 && count($tokens) > 1) {
-            $phraseLike = '%' . addcslashes(implode(' ', $tokens), "\\%_") . '%';
-            $tokenClauses[] = "{$fullNameExpr} LIKE ?";
-            $tokenClauses[] = "{$reverseNameExpr} LIKE ?";
-            $tokenClauses[] = "{$brandModelExpr} LIKE ?";
-            $tokenClauses[] = "{$companyExpr} LIKE ?";
-            $tokenClauses[] = "{$emailExpr} LIKE ?";
-            array_push($parts['where_params'], $phraseLike, $phraseLike, $phraseLike, $phraseLike, $phraseLike);
-        }
-
-        // Use the normalized expression as the reliable path for every
-        // formatted or partially entered phone number. The optional indexed
-        // column is only an acceleration path and never the sole match path.
-        if ($tokenIndex === 0 && strlen($searchDigits) >= 4) {
+        // A full formatted phone can span several tokens. Score the complete number once.
+        if ($tokenIndex === 0 && count($tokens) > 1 && strlen($searchDigits) >= 4) {
             $tokenClauses[] = "{$phoneDigitsExpr} LIKE ?";
-            $parts['where_params'][] = '%' . addcslashes($searchDigits, "\\%_") . '%';
+            $parts['where_params'][] = '%' . $searchDigits . '%';
         }
 
         $scoreParts[] = "CASE WHEN {$orderAlias}.serial_number LIKE ? OR {$orderAlias}.serial_number_2 LIKE ? THEN 600 ELSE 0 END";
         array_push($parts['score_params'], $serialLike, $serialLike);
 
-        $booleanWordLength = is_string($booleanWord)
-            ? (function_exists('mb_strlen') ? mb_strlen($booleanWord) : strlen($booleanWord))
-            : 0;
-        if ($useIndexedSearch && !$isIdentifierToken && $booleanWordLength >= 3) {
-            $booleanToken = '+' . $booleanWord . '*';
+        if ($useIndexedSearch && !$isIdentifierToken && preg_match('/^[\p{L}\p{N}]{3,}$/uD', $token)) {
+            $booleanToken = '+' . $token . '*';
             array_push(
                 $tokenClauses,
                 "{$orderMatch} AGAINST (? IN BOOLEAN MODE)",
@@ -1036,9 +1005,9 @@ function buildOrderSearchQueryParts(
 
         if ($useIndexedSearch && $isPhoneLikeToken) {
             $tokenClauses[] = "{$customerAlias}.phone_search LIKE ?";
-            $parts['where_params'][] = $digitToken . '%';
+            $parts['where_params'][] = $phoneDigits . '%';
             $scoreParts[] = "CASE WHEN {$customerAlias}.phone_search LIKE ? THEN 300 ELSE 0 END";
-            $parts['score_params'][] = $digitToken . '%';
+            $parts['score_params'][] = $phoneDigits . '%';
             $parts['uses_optional_indexes'] = true;
         }
 
@@ -1068,7 +1037,7 @@ function buildOrderSearchQueryParts(
  * lacks those indexes, the same request is retried on the portable LIKE/date
  * path so both search shells return identical results.
  *
- * @return array{orders: array<int, array<string, mixed>>, total: int, search: string, search_parts: array<string, mixed>}
+ * @return array{orders: array<int, array<string, mixed>>, total: int, offset: int, search: string, search_parts: array<string, mixed>}
  */
 function searchOrdersList(
     PDO $pdo,
@@ -1077,7 +1046,8 @@ function searchOrdersList(
     ?string $filterStatus = null,
     int $limit = 50,
     int $offset = 0,
-    bool $includeTotal = true
+    bool $includeTotal = true,
+    bool $clampPage = false
 ): array {
     $search = normalizeSearchQuery($search);
     $limit = max(1, min(500, $limit));
@@ -1127,11 +1097,17 @@ function searchOrdersList(
                 );
                 $count_stmt->execute($sql_params);
                 $total = (int)$count_stmt->fetchColumn();
+                if ($clampPage) {
+                    $offset = min($offset, intdiv(max(0, $total - 1), $limit) * $limit);
+                }
             }
 
             $fetch_params = array_merge($candidate_parts['score_params'], $sql_params);
             $stmt = $pdo->prepare(
-                'SELECT o.*, c.first_name, c.last_name, c.phone, t.name as tech_name, '
+                'SELECT o.id, o.customer_id, o.technician_id, o.created_at, o.updated_at, o.status, o.priority, '
+                . 'o.device_type, o.device_brand, o.device_model, o.serial_number, o.serial_number_2, '
+                . 'o.problem_description, o.estimated_cost, o.final_cost, o.extra_expenses, o.shipping_method, '
+                . 'c.first_name, c.last_name, c.customer_type, c.company, c.phone, t.name as tech_name, '
                 . $candidate_parts['score_sql'] . ' AS search_relevance'
                 . ' FROM orders o'
                 . ' JOIN customers c ON o.customer_id = c.id'
@@ -1147,7 +1123,9 @@ function searchOrdersList(
             }
             break;
         } catch (PDOException $searchException) {
-            if ($candidate_index === 0 && isset($search_candidates[1])) {
+            // Missing column (phone_search) or FULLTEXT index. Do not retry unrelated DB failures.
+            if ($candidate_index === 0 && isset($search_candidates[1])
+                && in_array((int)($searchException->errorInfo[1] ?? 0), [1054, 1191], true)) {
                 error_log('order search indexed fallback: ' . $searchException->getMessage());
                 $orders = [];
                 $total = 0;
@@ -1162,6 +1140,7 @@ function searchOrdersList(
         'total' => $total,
         'search' => $search,
         'search_parts' => $used_parts,
+        'offset' => $offset,
     ];
 }
 

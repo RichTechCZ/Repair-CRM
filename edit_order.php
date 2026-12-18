@@ -335,7 +335,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                     <label class="form-label"><i class="fas fa-money-bill-wave me-2 text-success"></i><?php echo __('cost_est'); ?></label>
                     <div class="input-group">
                         <input type="number" name="estimated_cost" class="form-control" step="0.01" value="<?php echo $order['estimated_cost']; ?>">
-                        <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                        <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                     </div>
                 </div>
                 <div class="col-12">

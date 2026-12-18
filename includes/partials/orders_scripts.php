@@ -7,6 +7,7 @@
 // ── IMEI Duplicate Badge Handler ──────────────────────────────────────────
 (function () {
     var imeiModal = null;
+    let imeiRequest = 0;
 
     function getImeiModal() {
         if (!imeiModal) {
@@ -24,24 +25,20 @@
         if (!sn) return;
 
         document.getElementById('imeiModalSn').textContent = sn;
-        document.getElementById('imeiModalBody').innerHTML =
-            '<div class="text-center py-4"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Загрузка...</span></div></div>';
-
+        const body = document.getElementById('imeiModalBody');
+        const request = ++imeiRequest;
+        body.setAttribute('role', 'status');
+        body.textContent = "<?php echo crmJsText(__('loading_text')); ?>";
         getImeiModal().show();
 
-        fetch('api/get_imei_duplicates.php?sn=' + encodeURIComponent(sn))
-            .then(function (r) { return r.json(); })
+        window.crmFetchJson('api/get_imei_duplicates.php?sn=' + encodeURIComponent(sn))
             .then(function (data) {
-                if (data.error) {
-                    document.getElementById('imeiModalBody').innerHTML =
-                        '<div class="alert alert-danger">Ошибка: ' + escHtml(data.error) + '</div>';
-                    return;
-                }
-                renderImeiDuplicates(data.orders, sn);
+                if (request === imeiRequest) renderImeiDuplicates(data.orders, sn);
             })
             .catch(function () {
-                document.getElementById('imeiModalBody').innerHTML =
-                    '<div class="alert alert-danger">Ошибка загрузки данных</div>';
+                if (request !== imeiRequest) return;
+                body.setAttribute('role', 'alert');
+                body.textContent = "<?php echo crmJsText(__('error_loading_data')); ?>";
             });
     });
 
@@ -90,8 +87,8 @@
         var html = '<div class="table-responsive">'
             + '<table class="table table-hover align-middle mb-0">'
             + '<thead><tr>'
-            + '<th>#</th><th>Дата</th><th>Клиент</th>'
-            + '<th>Устройство</th><th>Серийный номер</th><th>Статус</th>'
+            + '<th>#</th><th><?php echo crmJsText(e(__('created'))); ?></th><th><?php echo crmJsText(e(__('client'))); ?></th>'
+            + '<th><?php echo crmJsText(e(__('device'))); ?></th><th><?php echo crmJsText(e(__('serial'))); ?></th><th><?php echo crmJsText(e(__('status'))); ?></th>'
             + '</tr></thead><tbody>';
 
         orders.forEach(function (o) {

@@ -72,7 +72,11 @@ $absoluteTimeout = 12 * 60 * 60;
 if (!empty($_SESSION['user_id'])) {
     $lastActivity = (int)($_SESSION['last_activity_at'] ?? $sessionNow);
     $createdAt = (int)($_SESSION['session_created_at'] ?? $sessionNow);
-    if (($sessionNow - $lastActivity) > $idleTimeout || ($sessionNow - $createdAt) > $absoluteTimeout) {
+    $validIdentity = ($_SESSION['role'] ?? '') === 'admin'
+        || (($_SESSION['role'] ?? '') === 'technician'
+            && filter_var($_SESSION['tech_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]])
+            && $_SESSION['user_id'] === 't' . $_SESSION['tech_id']);
+    if (!$validIdentity || ($sessionNow - $lastActivity) > $idleTimeout || ($sessionNow - $createdAt) > $absoluteTimeout) {
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
             $cookie = session_get_cookie_params();
@@ -180,28 +184,30 @@ try {
     crmConfigurationFailure('DB Connection Error: ' . $e->getMessage(), sprintf(__('db_error'), ''));
 }
 
-try {
-    // Update last seen for technicians
-    if (!empty($_SESSION['tech_id'])) {
-        // A deactivated or deleted technician must lose access immediately, not at session expiry.
+if (!empty($_SESSION['tech_id'])) {
+    // A failed access check must block the request. Presence is best-effort.
+    try {
         $active_stmt = $pdo->prepare("SELECT is_active FROM technicians WHERE id = ?");
         $active_stmt->execute([$_SESSION['tech_id']]);
         $tech_is_active = $active_stmt->fetchColumn();
-        if ($tech_is_active === false || (int)$tech_is_active !== 1) {
-            $_SESSION = [];
-            session_regenerate_id(true);
-            $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-            $_SESSION['session_created_at'] = $sessionNow;
-            $_SESSION['last_activity_at'] = $sessionNow;
-        } elseif (($sessionNow - (int)($_SESSION['last_seen_written_at'] ?? 0)) >= 60) {
-            // Presence needs minute precision; avoid a row write on every page/API hit.
+    } catch (PDOException $e) {
+        crmConfigurationFailure('Technician verification failed: ' . $e->getMessage());
+    }
+    if ($tech_is_active === false || (int)$tech_is_active !== 1) {
+        $_SESSION = [];
+        session_regenerate_id(true);
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+        $_SESSION['session_created_at'] = $sessionNow;
+        $_SESSION['last_activity_at'] = $sessionNow;
+    } elseif (($sessionNow - (int)($_SESSION['last_seen_written_at'] ?? 0)) >= 60) {
+        try {
             $upd_stmt = $pdo->prepare("UPDATE technicians SET last_seen = NOW() WHERE id = ?");
             $upd_stmt->execute([$_SESSION['tech_id']]);
             $_SESSION['last_seen_written_at'] = $sessionNow;
+        } catch (PDOException $e) {
+            error_log("DB Session Update Error: " . $e->getMessage());
         }
     }
-} catch (PDOException $e) {
-    error_log("DB Session Update Error: " . $e->getMessage());
 }
 
 // ── Telegram token ────────────────────────────────────────────────────────────
@@ -232,7 +238,7 @@ function e($str) {
 // ── Helper: CSRF validation ───────────────────────────────────────────────────
 function validateCsrfToken($token) {
     return !empty($_SESSION['csrf_token'])
-        && !empty($token)
+        && is_string($token) && $token !== ''
         && hash_equals($_SESSION['csrf_token'], $token);
 }
 

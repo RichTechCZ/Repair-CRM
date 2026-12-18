@@ -207,6 +207,32 @@ check(!currentUserCanViewCustomer(2) && currentUserCanViewCustomer(1), 'technici
 $search = searchOrdersList($pdo, '', 2, null, 10, 0, true);
 $ids = array_map(static fn($o) => (int)$o['id'], $search['orders']);
 check($ids === [103], 'order search is scoped to the technician');
+
+// Exercise the real SQL with optional indexes and a shared customer, without disturbing other fixtures.
+$pdo->beginTransaction();
+try {
+    $pdo->exec("UPDATE customers SET customer_type='company', company='Demo & Co', phone='+420 (777) 123-456' WHERE id=1");
+    $pdo->exec("UPDATE orders SET device_model='Alpha A13', serial_number_2='SN_%42' WHERE id=101");
+    $pdo->exec("UPDATE orders SET device_model='Alpha', serial_number_2='SNZZ42' WHERE id=103");
+    $find = static fn(string $q, ?int $tech = null) => array_map('intval', array_column(searchOrdersList($pdo, $q, $tech)['orders'], 'id'));
+    check($find('a13') === [101] && $find('A123') === [], 'model digits never match an unrelated phone');
+    check($find('%') === [101] && $find('SN_%42') === [101] && !$find(';;;'), 'literal SQL wildcards and punctuation');
+    check($find('alPHa', 2) === [103] && !$find('#101', 2), 'case insensitive text and exact ID respect ownership');
+    check(!$find('Alhpa') && !$find('unmatchedword'), 'typos and misses must not fall through to all orders');
+    check($find('420777123456', 2) === [103] && $find('+420 (777) 123-456', 2) === [103], 'normalized phone across separators');
+    $hit = searchOrdersList($pdo, 'Demo & Co', 2, 'Issued');
+    check($hit['total'] === 1 && crmCustomerDisplayName($hit['orders'][0]) === 'Demo & Co', 'company name is available for display');
+    check(!searchOrdersList($pdo, 'Alpha', 2, 'Ready')['total'], 'status filter and scoped search intersect');
+    $page1 = searchOrdersList($pdo, 'Alpha', null, null, 1);
+    $page2 = searchOrdersList($pdo, 'Alpha', null, null, 1, 1);
+    $lastPage = searchOrdersList($pdo, 'Alpha', null, null, 1, 999, clampPage: true);
+    check($lastPage['orders'] === $page2['orders'] && $lastPage['offset'] === 1,
+        'out-of-range directory pages clamp to the final page');
+    check(!array_key_exists('pin_code', $page1['orders'][0]), 'search rows must not carry device PINs');
+    check($page1['total'] === 2 && $page1['orders'][0]['id'] !== $page2['orders'][0]['id'], 'stable search pagination');
+} finally {
+    $pdo->rollBack();
+}
 $_SESSION = ['user_id' => 1, 'role' => 'admin', 'tech_id' => null];
 check(currentUserCanViewOrder(101) && currentUserCanViewOrder(103), 'administrators see every order');
 $counts = countOrdersByStatusGroups(getDashboardStatusGroups(), null);

@@ -397,8 +397,8 @@ foreach ($status_log as $log_row) {
                         <tr>
                             <td data-label="<?php echo e(__('part_name')); ?>"><?php echo e($item['part_name']); ?></td>
                             <td class="text-center" data-label="<?php echo e(__('quantity')); ?>"><?php echo $item['quantity']; ?></td>
-                            <td class="text-end" data-label="<?php echo e(__('price')); ?>"><?php echo formatMoney($item['price']); ?></td>
-                            <td class="text-end fw-bold" data-label="<?php echo e(__('sum')); ?>"><?php echo formatMoney($sum); ?></td>
+                            <td class="text-end" data-label="<?php echo e(__('price')); ?>"><?php echo e(formatMoney($item['price'])); ?></td>
+                            <td class="text-end fw-bold" data-label="<?php echo e(__('sum')); ?>"><?php echo e(formatMoney($sum)); ?></td>
                             <?php if (!$isClosedOrderLocked): ?>
                             <td class="text-end mobile-row-actions" data-label="">
                                 <div class="btn-group btn-group-sm">
@@ -519,7 +519,7 @@ foreach ($status_log as $log_row) {
                             <label class="form-label" for="statusFinalCost"><?php echo e(__('work_cost')); ?></label>
                             <div class="input-group">
                                 <input type="number" id="statusFinalCost" name="final_cost" class="form-control" min="0" step="0.01" value="<?php echo e($order['final_cost'] ?? ''); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                         <?php if (hasPermission('admin_access')): ?>
@@ -527,7 +527,7 @@ foreach ($status_log as $log_row) {
                             <label class="form-label"><?php echo __('extra_expenses'); ?></label>
                             <div class="input-group">
                                 <input type="number" name="extra_expenses" class="form-control" step="0.01" value="<?php echo e($order['extra_expenses'] ?? 0); ?>">
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                         <?php endif; ?>
@@ -680,7 +680,7 @@ foreach ($status_log as $log_row) {
                         <label class="form-label"><?php echo __('total_to_pay'); ?></label>
                         <div class="input-group">
                             <input type="number" name="total_amount" class="form-control" step="0.01" value="<?php echo e($existing_invoice ? $existing_invoice['total_amount'] : ($order['final_cost'] !== null ? $order['final_cost'] : ($order['estimated_cost'] ?? 0))); ?>" required>
-                            <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                            <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                         </div>
                     </div>
                     
@@ -751,7 +751,7 @@ foreach ($status_log as $log_row) {
                             <label class="form-label" for="addPartPrice"><?php echo __('price'); ?></label>
                             <div class="input-group">
                                 <input type="number" name="price" id="addPartPrice" class="form-control" step="0.01" min="0">
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                     </div>
@@ -1001,14 +1001,14 @@ foreach ($status_log as $log_row) {
                             <label class="form-label"><?php echo __('price_estimated'); ?></label>
                             <div class="input-group">
                                 <input type="number" name="estimated_cost" class="form-control" step="0.01" value="<?php echo e($order['estimated_cost']); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label"><?php echo __('work_cost'); ?></label>
                             <div class="input-group">
                                 <input type="number" name="final_cost" class="form-control" min="0" step="0.01" value="<?php echo e($order['final_cost']); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                         <?php if (hasPermission('admin_access')): ?>
@@ -1016,7 +1016,7 @@ foreach ($status_log as $log_row) {
                             <label class="form-label"><?php echo __('extra_expenses'); ?></label>
                             <div class="input-group">
                                 <input type="number" name="extra_expenses" class="form-control" step="0.01" value="<?php echo e($order['extra_expenses']); ?>">
-                                <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                                <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                             </div>
                         </div>
                         <?php endif; ?>
@@ -1055,7 +1055,7 @@ foreach ($status_log as $log_row) {
                         <label class="form-label"><?php echo __('price_per_unit'); ?></label>
                         <div class="input-group">
                             <input type="number" name="price" id="edit_item_price" class="form-control" step="0.01" required>
-                            <span class="input-group-text"><?php echo get_setting('currency', 'Kč'); ?></span>
+                            <span class="input-group-text"><?php echo e(get_setting('currency', 'Kč')); ?></span>
                         </div>
                     </div>
                 </div>

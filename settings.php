@@ -3,8 +3,12 @@ require_once 'includes/config.php';
 require_once 'includes/functions.php';
 require_once 'includes/telegram_webhook_security.php';
 
-// Processing before header to avoid header already sent
-$is_admin_check = (($_SESSION['role'] ?? '') == 'admin') || (hasPermission('admin_access'));
+// POST handlers run before the shared page header.
+if (empty($_SESSION['user_id'])) {
+    header('Location: login.php');
+    exit;
+}
+$is_admin_check = hasPermission('admin_access');
 
 if (isset($_POST['set_lang']) && $is_admin_check) {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) { die(__('csrf_invalid')); }
@@ -108,10 +112,8 @@ if (isset($_POST['add_tech']) && $is_admin_check) {
 
 if (isset($_POST['edit_tech'])) {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) { die(__('csrf_invalid')); }
-    $id = $_POST['tech_id'];
-    
-    // Security check: technicians can only edit themselves
-    if (!$is_admin_check && $id != ($_SESSION['tech_id'] ?? 0)) {
+    $id = filter_var($_POST['tech_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if (!$id || (!$is_admin_check && $id !== currentTechnicianId())) {
         header("Location: settings.php?tab=staff&error=unauthorized");
         exit;
     }
@@ -201,44 +203,77 @@ if (isset($_POST['save_permissions']) && $is_admin_check) {
 // Administrator (users table) passwords: only an administrator session, re-authenticated with its
 // own current password, and every change is written to the audit log (system_errors, type audit).
 if (isset($_POST['change_admin_password'])) {
+    $targetId = filter_var($_POST['admin_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    $auditContext = 'actor_id=' . $_SESSION['user_id'] . ' target_id=' . (int)$targetId;
     if (($_SESSION['role'] ?? '') !== 'admin') {
+        log_error('Admin password change rejected: access denied', 'audit', $auditContext);
         header("Location: settings.php?tab=staff&error=unauthorized");
         exit;
     }
-    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) { die(__('csrf_invalid')); }
-    $actorStmt = $pdo->prepare('SELECT username, password FROM users WHERE id = ?');
+    if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
+        log_error('Admin password change rejected: CSRF', 'audit', $auditContext);
+        http_response_code(403);
+        exit(__('csrf_invalid'));
+    }
+    $actorStmt = $pdo->prepare('SELECT password FROM users WHERE id = ?');
     $actorStmt->execute([(int)$_SESSION['user_id']]);
     $actor = $actorStmt->fetch();
-    if (!$actor || !password_verify((string)($_POST['current_password'] ?? ''), (string)$actor['password'])) {
-        log_error('Admin password change rejected: wrong current password', 'audit', 'actor=' . ($actor['username'] ?? '?') . ' target_id=' . (int)($_POST['admin_id'] ?? 0));
+    if (!$actor || !is_string($_POST['current_password'] ?? null) || !password_verify($_POST['current_password'], (string)$actor['password'])) {
+        log_error('Admin password change rejected: wrong current password', 'audit', $auditContext);
         header("Location: settings.php?tab=admins&error=wrong_current_password");
         exit;
     }
-    if (strlen((string)($_POST['new_password'] ?? '')) >= 8 && (int)($_POST['admin_id'] ?? 0) > 0) {
+    if (!$targetId || !is_string($_POST['new_password'] ?? null) || strlen($_POST['new_password']) < 8
+        || str_contains($_POST['new_password'], "\0")) {
+        log_error('Admin password change rejected: invalid input', 'audit', $auditContext);
+        header("Location: settings.php?tab=admins&error=short_password");
+        exit;
+    }
+    try {
         $hashed = password_hash($_POST['new_password'], PASSWORD_DEFAULT);
+        $pdo->beginTransaction();
         $stmt = $pdo->prepare("UPDATE users SET password = ? WHERE id = ?");
-        $stmt->execute([$hashed, (int)$_POST['admin_id']]);
-        log_error('Admin password changed', 'audit', 'actor=' . $actor['username'] . ' target_id=' . (int)$_POST['admin_id'] . ' ip=' . ($_SERVER['REMOTE_ADDR'] ?? ''));
-        
-        if ((int)$_POST['admin_id'] === (int)$_SESSION['user_id'] && $_SESSION['role'] === 'admin') {
-            $_SESSION = [];
-            if (ini_get('session.use_cookies')) {
-                $params = session_get_cookie_params();
-                setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
-            }
-            session_destroy();
-            header("Location: login.php");
-            exit;
+        $stmt->execute([$hashed, $targetId]);
+        if ($stmt->rowCount() !== 1) {
+            throw new RuntimeException('Administrator not found');
         }
-        
-        header("Location: settings.php?tab=admins&admin_pwd_updated=1");
-    } else { header("Location: settings.php?tab=admins&error=short_password"); }
+        // The password and its audit record must commit together.
+        $pdo->prepare("INSERT INTO system_errors (error_type, message, details) VALUES ('audit', 'Admin password changed', ?)")
+            ->execute([$auditContext . ' ip=' . ($_SERVER['REMOTE_ADDR'] ?? '')]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        log_error('Admin password change failed', 'audit', $auditContext);
+        header("Location: settings.php?tab=admins&error=storage");
+        exit;
+    }
+
+    if ($targetId === (int)$_SESSION['user_id']) {
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(session_name(), '', time() - 42000, $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+        }
+        session_destroy();
+        header("Location: login.php");
+        exit;
+    }
+
+    header("Location: settings.php?tab=admins&admin_pwd_updated=1");
     exit;
 }
 
 if (isset($_POST['clear_logs']) && $is_admin_check) {
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) { die(__('csrf_invalid')); }
-    try { $pdo->query("DELETE FROM system_errors"); } catch (Exception $e) {}
+    try {
+        $pdo->exec("DELETE FROM system_errors WHERE error_type <> 'audit'");
+    } catch (PDOException $e) {
+        error_log('Clearing system errors failed: ' . $e->getMessage());
+        header("Location: settings.php?tab=system&error=storage");
+        exit;
+    }
     header("Location: settings.php?tab=system&logs_cleared=1");
     exit;
 }
@@ -257,7 +292,7 @@ if (isset($_POST['update_system_settings']) && $is_admin_check) {
     exit;
 }
 
-$is_admin_user = hasPermission('admin_access');
+$is_admin_user = $is_admin_check;
 $is_super_admin = (($_SESSION['role'] ?? '') === 'admin');
 
 $active_tab = $_GET['tab'] ?? ($is_admin_user ? 'company' : 'staff');
@@ -269,11 +304,6 @@ if (!$is_admin_user) {
     }
 } elseif (!$is_super_admin && $active_tab === 'admins') {
     $active_tab = 'staff';
-}
-
-// One-shot cleanup of obsolete permission rows (view_all_orders, edit_orders, …)
-if ($is_admin_user && $active_tab === 'staff') {
-    purgeObsoleteTechPermissions();
 }
 
 require_once 'includes/header.php';
@@ -317,8 +347,9 @@ require_once 'includes/header.php';
         'wrong_current_password' => 'settings_err_wrong_current_password',
         'csrf' => 'csrf_invalid',
         'unauthorized' => 'access_denied_msg',
+        'storage' => 'error_js',
     ];
-    $settings_error = $settings_error_keys[$_GET['error'] ?? ''] ?? null;
+    $settings_error = is_string($_GET['error'] ?? null) ? ($settings_error_keys[$_GET['error']] ?? null) : null;
     if ($settings_error): ?>
         <div class="alert alert-danger" role="alert"><?php echo e(__($settings_error)); ?></div>
     <?php endif; ?>
@@ -353,6 +384,7 @@ require_once 'includes/header.php';
 
     <div class="glass-panel p-4 mb-4 tab-content">
         
+<?php if ($is_admin_user): ?>
         <!-- COMPANY DATA TAB -->
         <div class="tab-pane fade <?php echo $active_tab == 'company' ? 'show active' : ''; ?>">
             <div class="row">
@@ -447,6 +479,7 @@ require_once 'includes/header.php';
             </form>
         </div>
 
+<?php endif; ?>
         <!-- STAFF TAB -->
         <div class="tab-pane fade <?php echo $active_tab == 'staff' ? 'show active' : ''; ?>">
             <div class="d-flex justify-content-between align-items-center mb-3">
@@ -480,7 +513,9 @@ require_once 'includes/header.php';
                                     <?php if (!preg_match('/^\d+$/', (string)$t['telegram_id'])): ?>
                                         <span class="status-pill status-pill--overdue"><?php echo e(__('settings_err_invalid_telegram_id')); ?></span>
                                     <?php endif; ?>
+                                    <?php if ($is_admin_user): ?>
                                     <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-info" title="<?php echo e(__('test_notification')); ?>" aria-label="<?php echo e(__('test_notification') . ': ' . $t['name']); ?>" data-crm-action="test-technician-telegram" data-crm-id="<?php echo (int)$t['id']; ?>"><i class="fab fa-telegram-plane" aria-hidden="true"></i></button>
+                                    <?php endif; ?>
                                 <?php else: ?>
                                     <span class="text-muted small"><?php echo __('not_linked'); ?></span>
                                 <?php endif; ?>
@@ -508,6 +543,7 @@ require_once 'includes/header.php';
             </div>
         </div>
 
+<?php if ($is_admin_user): ?>
         <!-- SYSTEM & DB TAB -->
         <div class="tab-pane fade <?php echo $active_tab == 'system' ? 'show active' : ''; ?>">
             <div class="row g-4">
@@ -588,6 +624,7 @@ require_once 'includes/header.php';
             </div>
         </div>
 
+<?php endif; ?>
         <!-- ADMINS TAB -->
         <?php if ($is_super_admin): ?>
         <div class="tab-pane fade <?php echo $active_tab == 'admins' ? 'show active' : ''; ?>">
@@ -596,7 +633,7 @@ require_once 'includes/header.php';
                 <table class="table table-dark table-hover align-middle border-secondary table-mobile-cards">
                     <thead class="table-dark"><tr><th><?php echo __('login_col'); ?></th><th><?php echo __('name_col'); ?></th><th><?php echo __('role_col'); ?></th><th class="text-end"><?php echo __('actions_col'); ?></th></tr></thead>
                     <tbody>
-                        <?php $admins = $pdo->query("SELECT * FROM users ORDER BY role DESC")->fetchAll();
+                        <?php $admins = $pdo->query("SELECT id, username, full_name, role FROM users ORDER BY role DESC")->fetchAll();
                         foreach ($admins as $admin): ?>
                         <tr>
                             <td data-label="<?php echo e(__('login_col')); ?>"><strong><?php echo htmlspecialchars($admin['username']); ?></strong></td>
@@ -693,6 +730,7 @@ require_once 'includes/header.php';
 </div>
 
 <!-- MODALS -->
+<?php if ($is_admin_user): ?>
 <div class="modal fade" id="addTechModal" tabindex="-1" aria-labelledby="addTechModalTitle">
     <div class="modal-dialog"><div class="modal-content glass-card border-secondary text-white"><form method="POST">
         <?php echo csrfField(); ?>
@@ -725,6 +763,7 @@ require_once 'includes/header.php';
     </form></div></div>
 </div>
 
+<?php endif; ?>
 <?php foreach ($techs as $t): ?>
 <div class="modal fade" id="editTechModal<?php echo (int)$t['id']; ?>" tabindex="-1" aria-labelledby="editTechModalTitle<?php echo (int)$t['id']; ?>">
     <div class="modal-dialog"><div class="modal-content glass-card border-secondary text-white"><form method="POST">
@@ -799,6 +838,7 @@ require_once 'includes/header.php';
     </form></div></div>
 </div>
 
+<?php if ($is_admin_user): ?>
 <div class="modal fade" id="permModal<?php echo (int)$t['id']; ?>" tabindex="-1" aria-labelledby="permModalTitle<?php echo (int)$t['id']; ?>">
     <div class="modal-dialog"><div class="modal-content glass-card border-secondary text-white"><form method="POST">
         <?php echo csrfField(); ?>
@@ -815,6 +855,7 @@ require_once 'includes/header.php';
         <div class="modal-footer border-secondary"><button type="submit" name="save_permissions" class="btn btn-primary"><?php echo __('save_permissions_btn'); ?></button></div>
     </form></div></div>
 </div>
+<?php endif; ?>
 <?php endforeach; ?>
 
 <?php if ($is_super_admin): ?>
@@ -854,17 +895,21 @@ function testTechTG(id) {
     });
 }
 
-function triggerBackupDownload(path, filename) {
-    var csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-    var url = String(path || '');
-    if (!url) return;
-    if (url.indexOf('csrf_token=') === -1) {
-        url += (url.indexOf('?') === -1 ? '?' : '&') + 'csrf_token=' + encodeURIComponent(csrf);
+function triggerBackupDownload(filename) {
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = 'api/download_backup.php';
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    for (const [name, value] of Object.entries({ file: filename, csrf_token: csrf })) {
+        const input = document.createElement('input');
+        input.type = 'hidden';
+        input.name = name;
+        input.value = value;
+        form.appendChild(input);
     }
-    if (filename && url.indexOf('file=') === -1) {
-        url += '&file=' + encodeURIComponent(filename);
-    }
-    triggerDownload(url);
+    document.body.appendChild(form);
+    form.submit();
+    form.remove();
 }
 
 function runBackup() {
@@ -891,10 +936,10 @@ function runBackup() {
                 link.textContent = String(res.filename || '');
                 link.addEventListener('click', function(e) {
                     e.preventDefault();
-                    triggerBackupDownload(String(res.path || res.download_url || ''), String(res.filename || ''));
+                    triggerBackupDownload(res.filename);
                 });
                 alert.appendChild(link);
-                triggerBackupDownload(String(res.path || res.download_url || ''), String(res.filename || ''));
+                triggerBackupDownload(res.filename);
             }
             resultDiv.appendChild(alert);
         })

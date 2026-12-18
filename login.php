@@ -133,8 +133,8 @@ function recordLoginAttempt($pdo, string $username, $success): void {
 
 // ── Login form handler ────────────────────────────────────────────────────────
 if (isset($_POST['login'])) {
-    $username = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $username = is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
 
     // CSRF validation
     if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
@@ -158,6 +158,7 @@ if (isset($_POST['login'])) {
             }
 
             if ($user && password_verify($password, $user['password'])) {
+                $_SESSION = array_intersect_key($_SESSION, ['lang' => true]);
                 session_regenerate_id(true); // Session Fixation protection
                 $_SESSION['csrf_token'] = bin2hex(random_bytes(32)); // pre-login token must not survive authentication
                 $_SESSION['session_created_at'] = time();
@@ -184,6 +185,7 @@ if (isset($_POST['login'])) {
             }
 
             if ($tech && password_verify($password, $tech['password'])) {
+                $_SESSION = array_intersect_key($_SESSION, ['lang' => true]);
                 session_regenerate_id(true);
                 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
                 $_SESSION['session_created_at'] = time();
@@ -261,7 +263,7 @@ if (isset($_SESSION['user_id'])) {
                 <?php echo csrfField(); ?>
                 <div class="mb-3">
                     <label for="login_username" class="form-label"><?php echo e(__('username_label')); ?></label>
-                    <input type="text" id="login_username" name="username" class="form-control" value="<?php echo e((string)($_POST['username'] ?? '')); ?>" required autofocus autocomplete="username">
+                    <input type="text" id="login_username" name="username" class="form-control" value="<?php echo e($username ?? ''); ?>" required autofocus autocomplete="username">
                 </div>
                 <div class="mb-4">
                     <label for="login_password" class="form-label"><?php echo e(__('password')); ?></label>

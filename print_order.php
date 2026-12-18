@@ -122,8 +122,8 @@ function _l($key) {
             <tr>
                 <td><?php echo _l('repair_total_incl_parts'); ?></td>
                 <td>1</td>
-                <td><?php echo formatMoney($order_total); ?></td>
-                <td><?php echo formatMoney($order_total); ?></td>
+                <td><?php echo e(formatMoney($order_total)); ?></td>
+                <td><?php echo e(formatMoney($order_total)); ?></td>
             </tr>
             <?php foreach ($items as $item): ?>
             <tr>
@@ -137,7 +137,7 @@ function _l($key) {
 
     <div class="total">
         <?php echo mb_strtoupper(_l('total_pay')); ?>: <?php 
-            echo formatMoney($order_total);
+            echo e(formatMoney($order_total));
         ?>
     </div>
 

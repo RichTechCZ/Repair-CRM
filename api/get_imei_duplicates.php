@@ -17,7 +17,7 @@ api_bootstrap([
     },
 ]);
 
-$sn = trim($_GET['sn'] ?? '');
+$sn = api_search_term('sn');
 
 if ($sn === '') {
     api_json_exit(['orders' => []]);
@@ -53,7 +53,7 @@ try {
          FROM orders o
          JOIN customers c ON o.customer_id = c.id
          $where
-         ORDER BY o.created_at DESC"
+         ORDER BY o.created_at DESC, o.id DESC"
     );
     $stmt->execute($params);
     $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
