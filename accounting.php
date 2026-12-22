@@ -2,6 +2,9 @@
 require_once 'includes/config.php';
 require_once 'includes/functions.php';
 require_once 'models/InvoicePolicy.php';
+$invoice_filter = is_string($_GET['status'] ?? null)
+    && in_array($_GET['status'], ['paid', 'issued', 'overdue', 'draft', 'cancelled'], true) ? $_GET['status'] : '';
+$searchFilters = ['status' => $invoice_filter]; // kept by the top bar search
 require_once 'includes/header.php';
 
 // Check admin access
@@ -52,15 +55,26 @@ if (isset($_POST['save_acc_settings'])) {
 
 // Invoice list: one page at a time (the full history grows without bound).
 const CRM_INVOICES_PER_PAGE = 50;
-$invoice_rows = (int)$pdo->query('SELECT COUNT(*) FROM invoices i JOIN customers c ON i.customer_id = c.id')->fetchColumn();
+[$invoice_where, $invoice_params] = crmInvoiceListCondition($invoice_filter, $searchValue);
+$count_stmt = $pdo->prepare("SELECT COUNT(*) FROM invoices i JOIN customers c ON i.customer_id = c.id WHERE $invoice_where");
+$count_stmt->execute($invoice_params);
+$invoice_rows = (int)$count_stmt->fetchColumn();
 $invoice_pages = max(1, (int)ceil($invoice_rows / CRM_INVOICES_PER_PAGE));
 $invoice_page = min($invoice_pages, max(1, (int)filter_var($_GET['p'] ?? 1, FILTER_VALIDATE_INT)));
 $stmt = $pdo->prepare("SELECT i.*, c.first_name, c.last_name, c.company
     FROM invoices i JOIN customers c ON i.customer_id = c.id
-    ORDER BY i.created_at DESC, i.id DESC
+    WHERE $invoice_where
+    ORDER BY " . ($invoice_filter === 'overdue' ? 'i.date_due ASC, ' : '') . "i.created_at DESC, i.id DESC
     LIMIT " . CRM_INVOICES_PER_PAGE . " OFFSET " . (($invoice_page - 1) * CRM_INVOICES_PER_PAGE));
-$stmt->execute();
+$stmt->execute($invoice_params);
 $invoices = $stmt->fetchAll();
+$invoiceUrl = static function (array $change) use ($invoice_filter, $searchValue): string {
+    $query = array_filter(
+        array_merge(['status' => $invoice_filter, 'search' => $searchValue], $change),
+        static fn($value) => $value !== '' && $value !== null
+    );
+    return 'accounting.php' . ($query ? '?' . http_build_query($query) : '');
+};
 
 // Item names for the visible page only (instead of a correlated subquery per row).
 if ($invoices) {
@@ -80,8 +94,8 @@ if ($invoices) {
 
 // Summary metrics for overview strip
 $invoice_stats = $pdo->query(
-    "SELECT status, COUNT(*) AS count, COALESCE(SUM(total_amount), 0) AS total
-     FROM invoices GROUP BY status"
+    'SELECT ' . crmInvoiceDisplayStatusSql() . ' AS status, COUNT(*) AS count, COALESCE(SUM(i.total_amount), 0) AS total
+     FROM invoices i GROUP BY 1'
 )->fetchAll(PDO::FETCH_ASSOC);
 $stats_by_status = [];
 $invoice_total_count = 0;
@@ -141,16 +155,16 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
             foreach ($overview_statuses as $status_key => $status_label):
                 $row = $stats_by_status[$status_key] ?? ['count' => 0, 'total' => 0];
             ?>
-            <div class="workspace-overview__metric">
+            <?php $is_current = $invoice_filter === $status_key; ?>
+            <a class="workspace-overview__metric <?= $is_current ? 'is-active' : '' ?>" href="<?= e($invoiceUrl(['status' => $is_current ? '' : $status_key])) ?>"<?= $is_current ? ' aria-current="true"' : '' ?>>
                 <span class="workspace-overview__metric-label"><?php echo e($status_label); ?></span>
                 <span class="workspace-overview__metric-data">
                     <strong class="workspace-overview__metric-value financial-number"><?php echo (int)$row['count']; ?></strong>
-                    <?php echo getInvoiceStatusBadge($status_key); ?>
                 </span>
                 <span class="workspace-overview__metric-note financial-number">
                     <?php echo number_format((float)$row['total'], 2, '.', ' '); ?> Kč
                 </span>
-            </div>
+            </a>
             <?php endforeach; ?>
         </div>
     </section>
@@ -170,6 +184,17 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
 
     <div class="tab-content">
         <div class="tab-pane fade <?php echo $active_tab === 'list' ? 'show active' : ''; ?>" id="list-pane" role="tabpanel" aria-labelledby="list-tab">
+            <?php if ($invoice_filter !== '' || $searchValue !== ''): ?>
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <?php if ($invoice_filter !== ''): ?>
+                    <a class="summary-chip" href="<?= e($invoiceUrl(['status' => ''])) ?>" aria-label="<?= e(__('clear_filter') . ': ' . $overview_statuses[$invoice_filter]) ?>"><?= e($overview_statuses[$invoice_filter]) ?> <span aria-hidden="true">×</span></a>
+                <?php endif; ?>
+                <?php if ($searchValue !== ''): ?>
+                    <a class="summary-chip" href="<?= e($invoiceUrl(['search' => ''])) ?>" aria-label="<?= e(__('reset_search') . ': ' . $searchValue) ?>"><?= e($searchValue) ?> <span aria-hidden="true">×</span></a>
+                <?php endif; ?>
+                <span class="text-white-75 small" role="status"><?= e(__('list_found')) ?>: <?= $invoice_rows ?></span>
+            </div>
+            <?php endif; ?>
             <div class="card glass-card ui-ready">
                 <div class="card-body p-0">
                     <div class="table-responsive table-scroll-touch accounting-table-wrap">
@@ -190,7 +215,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                                     <tr>
                                         <td colspan="7" class="text-center py-5 text-white-75">
                                             <i class="fas fa-file-invoice fa-3x mb-3 d-block opacity-25" aria-hidden="true"></i>
-                                            <?php echo e(__('no_invoices')); ?>
+                                            <?php echo e(__($invoice_filter !== '' || $searchValue !== '' ? 'invoices_not_found' : 'no_invoices')); ?>
                                         </td>
                                     </tr>
                                 <?php else: ?>
@@ -226,7 +251,12 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                                                 <?php echo htmlspecialchars($inv['item_names'] ?: '—'); ?>
                                             </span>
                                         </td>
-                                        <td data-label="<?php echo e(__('status')); ?>"><?php echo getInvoiceStatusBadge($inv['status']); ?></td>
+                                        <td data-label="<?php echo e(__('status')); ?>">
+                                            <?php echo getInvoiceStatusBadge(crmInvoiceDisplayStatus($inv)); ?>
+                                            <?php if (($days_overdue = crmInvoiceDaysOverdue($inv)) > 0): ?>
+                                                <div class="small text-white-75 mt-1 text-nowrap"><?= e(sprintf(__('invoice_days_overdue'), $days_overdue)) ?></div>
+                                            <?php endif; ?>
+                                        </td>
                                         <td class="text-end text-nowrap" data-label="<?php echo e(__('amount')); ?>">
                                             <strong class="financial-number">
                                                 <?php echo number_format((float)$inv['total_amount'], 2, '.', ' '); ?>
@@ -308,11 +338,11 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                         <nav class="p-3" aria-label="<?php echo e(__('invoices_list')); ?>">
                             <ul class="pagination justify-content-center mb-0">
                                 <li class="page-item <?php echo $invoice_page <= 1 ? 'disabled' : ''; ?>">
-                                    <a class="page-link" href="?p=<?php echo max(1, $invoice_page - 1); ?>" aria-label="&laquo;">&laquo;</a>
+                                    <a class="page-link" href="<?= e($invoiceUrl(['p' => max(1, $invoice_page - 1)])) ?>" aria-label="&laquo;">&laquo;</a>
                                 </li>
                                 <li class="page-item active" aria-current="page"><span class="page-link"><?php echo $invoice_page; ?> / <?php echo $invoice_pages; ?></span></li>
                                 <li class="page-item <?php echo $invoice_page >= $invoice_pages ? 'disabled' : ''; ?>">
-                                    <a class="page-link" href="?p=<?php echo min($invoice_pages, $invoice_page + 1); ?>" aria-label="&raquo;">&raquo;</a>
+                                    <a class="page-link" href="<?= e($invoiceUrl(['p' => min($invoice_pages, $invoice_page + 1)])) ?>" aria-label="&raquo;">&raquo;</a>
                                 </li>
                             </ul>
                         </nav>

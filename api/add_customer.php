@@ -60,6 +60,15 @@ if ($invalidInput) {
 }
 
 try {
+    if (($_POST['allow_duplicate'] ?? '') !== '1' && ($duplicates = crmFindCustomersByPhone($pdo, $phone))) {
+        if ($isAjax) {
+            api_json_exit(['success' => false, 'message' => __('customer_phone_exists'), 'duplicates' => $duplicates], 409);
+        }
+        http_response_code(409);
+        die(e(__('customer_phone_exists') . ' ' . implode(', ', array_column($duplicates, 'label')))
+            . " <a href='../customers.php'>" . e(__('back')) . '</a>');
+    }
+
     $phoneSearch = normalizePhoneForSearch($phone);
     $hasPhoneSearch = tableColumnExists('customers', 'phone_search');
 

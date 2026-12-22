@@ -29,7 +29,18 @@ final class OrderStatusService
             'estimated_cost', 'final_cost', 'extra_expenses', 'shipping_method', 'shipping_tracking', 'shipping_date',
         ];
         $values = array_map(static fn($field) => $order[$field] ?? null, $fields);
-        return hash_hmac('sha256', serialize($values), session_id());
+        return hash_hmac('sha256', 'order-form:' . serialize($values), self::formVersionKey());
+    }
+
+    /** Not tied to the session: a form left open must stay valid after signing in again. */
+    private static function formVersionKey(): string
+    {
+        try {
+            return crmSensitiveDataKey();
+        } catch (RuntimeException $e) {
+            error_log('Order form version falls back to the session key: ' . $e->getMessage());
+            return session_id();
+        }
     }
 
     public static function assertFormCurrent(array $order, $version): void

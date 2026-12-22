@@ -359,9 +359,161 @@ a:hover {
     overscroll-behavior-x: contain;
 }
 
+/* The page scrolls, not the list: only wide tables scroll sideways. */
 .orders-table-wrap {
-    max-height: min(70vh, 44rem);
-    overflow: auto;
+    overflow-x: auto;
+}
+
+.order-filters {
+    padding: 0.75rem 0.9rem;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.order-filters__toggle {
+    width: 100%;
+    min-height: 2.75rem;
+}
+
+.order-filters__fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    align-items: end;
+    gap: 0.6rem;
+}
+
+.order-filters__fields label {
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.order-filters__fields :is(.form-select, .form-control, .btn) {
+    min-height: 2.5rem;
+    padding-block: 0.35rem;
+    font-size: 0.875rem;
+}
+
+.order-filters__actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.customer-duplicates {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    padding: 0.75rem;
+    border: 1px solid var(--warning);
+    border-radius: var(--radius-sm);
+}
+
+.customer-duplicates p {
+    flex: 1 0 100%;
+    margin: 0;
+}
+
+@media (max-width: 767.98px) {
+    .order-filters__fields :is(.form-select, .form-control, .btn) {
+        min-height: 2.75rem;
+    }
+
+    .order-filters .collapse,
+    .order-filters .collapsing {
+        margin-top: 0.75rem;
+    }
+}
+
+/* Bootstrap display utilities would otherwise win over the hidden attribute. */
+.modal [hidden] {
+    display: none !important;
+}
+
+@media (min-width: 768px) {
+    .table.order-list-table td,
+    .table.order-list-table thead th {
+        padding: 0.45rem 0.55rem !important;
+    }
+
+    .table.order-list-table td {
+        line-height: 1.35;
+    }
+
+    .table.order-list-table .phone-qr-trigger {
+        min-height: 1.6rem;
+        white-space: nowrap;
+    }
+
+    .table.order-list-table .priority-chip {
+        margin-top: 0.2rem;
+        padding: 0.1rem 0.5rem;
+    }
+
+    .table.order-list-table .order-list-device {
+        min-width: 10.5rem;
+    }
+
+    .order-list-device .fw-medium,
+    .order-list-device .fw-medium + .small {
+        display: inline;
+    }
+
+    /* Handover takes its own line, so ready orders do not widen the column for every row. */
+    .table.order-list-table .order-row-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        row-gap: 0.35rem;
+    }
+
+    .table.order-list-table .order-row-actions .order-handover-btn {
+        flex: 1 0 100%;
+        border-radius: var(--radius-sm) !important;
+    }
+
+    .table.order-list-table .order-list-device .fa-barcode {
+        display: none;
+    }
+
+    .table.order-list-table .order-row-actions .btn {
+        flex-grow: 0;
+        min-width: 0;
+        padding: 0.4rem 0.55rem !important;
+    }
+
+    .table.order-list-table th:last-child,
+    .table.order-list-table .mobile-row-actions {
+        width: 1%;
+        min-width: 9.8rem;
+        padding-inline: 0.6rem !important;
+    }
+
+    .table.order-list-table .problem-snippet {
+        display: -webkit-box;
+        min-width: 5.8rem;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+    }
+
+    /* Row actions stay reachable while the rest of the table scrolls sideways. */
+    .table.order-list-table th:last-child,
+    .table.order-list-table .mobile-row-actions {
+        position: sticky;
+        right: 0;
+        z-index: 1;
+        background: var(--bg-panel) !important;
+        box-shadow: -1px 0 0 var(--border-subtle);
+    }
+
+    .table.order-list-table .priority-high-row .mobile-row-actions {
+        background: color-mix(in srgb, var(--bg-panel) 93%, rgb(201, 154, 99)) !important;
+    }
+
+    .table.order-list-table .mobile-row-actions:has(.dropdown-menu.show) {
+        z-index: 5;
+    }
 }
 
 .sidebar-user,
@@ -1855,7 +2007,7 @@ small,
 .select2-container .select2-selection--multiple {
     min-height: 3rem;
     border: 1px solid var(--border-subtle) !important;
-    background: var(--bg-field) !important;
+    background-color: var(--bg-field) !important; /* the shorthand would erase the select arrow */
     color: var(--text-primary) !important;
     box-shadow: none !important;
 }
@@ -3253,7 +3405,6 @@ small,
         max-width: 180px;
     }
 
-    .orders-table-wrap,
     .dashboard-orders-table-wrap,
     .accounting-table-wrap {
         max-height: min(62vh, 36rem);

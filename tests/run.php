@@ -812,7 +812,7 @@ assertTrue(
         && strpos($ordersScriptsSource, "csrfFromMeta") !== false
         && strpos($indexSource, 'id="newOrderModal"') === false
         && strpos($indexSource, 'orders.php?new_order=1') !== false
-        && strpos($headerSource, '!payload.csrf_token') !== false,
+        && strpos($headerSource, 'payload.csrf_token = csrfToken') !== false,
     'add_customer must emit clean JSON, support phone_search fallback, grant onboarding, and clients must send reliable CSRF/JSON markers'
 );
 
@@ -1375,6 +1375,35 @@ assertTrue(
 assertTrue(
     $customersJsSrc !== false && strpos($customersJsSrc, 'nonce') === false,
     'assets/js/customers.js must remain a plain external script without embedded nonce attributes'
+);
+
+// ── Directory filters, overdue invoices and safe request errors ─────────────
+assertSameValue(
+    ['technician' => 2, 'date_from' => '2026-01-31', 'date_to' => '', 'sort' => 'stage'],
+    crmOrderListFilters(['technician' => '2', 'date_from' => '2026-01-31', 'date_to' => '2026-02-31', 'sort' => 'stage'], true),
+    'order filters must keep valid values and drop impossible dates'
+);
+assertSameValue(
+    ['technician' => null, 'date_from' => '', 'date_to' => '', 'sort' => ''],
+    crmOrderListFilters(['technician' => '2', 'date_from' => ['x'], 'sort' => 'id; DROP TABLE orders'], false),
+    'scoped users cannot pick a technician and unknown sorts are ignored'
+);
+$yesterday = date('Y-m-d', strtotime('-1 day'));
+$lateInvoice = ['status' => 'issued', 'invoice_type' => 'invoice', 'date_due' => $yesterday];
+assertSameValue('overdue', crmInvoiceDisplayStatus($lateInvoice), 'an issued invoice past its due date is shown as overdue');
+assertSameValue(1, crmInvoiceDaysOverdue($lateInvoice), 'overdue days are counted from the due date');
+assertSameValue('issued', crmInvoiceDisplayStatus(['date_due' => date('Y-m-d')] + $lateInvoice), 'an invoice is not overdue on its due date');
+assertSameValue('paid', crmInvoiceDisplayStatus(['status' => 'paid'] + $lateInvoice), 'a paid invoice is never overdue');
+assertSameValue('issued', crmInvoiceDisplayStatus(['invoice_type' => 'credit_note'] + $lateInvoice), 'a credit note is never overdue');
+$viewOrderScripts = (string)file_get_contents(__DIR__ . '/../includes/partials/view_order_scripts.php');
+$ordersJs = (string)file_get_contents(__DIR__ . '/../assets/js/orders.js');
+assertTrue(
+    strpos($viewOrderScripts, "': ' + text") === false && strpos($viewOrderScripts, 'crmShowRequestError(') !== false,
+    'order status errors must never print a raw response body'
+);
+assertTrue(
+    strpos($ordersJs, 'sessionStorage') !== false && strpos($ordersJs, 'pin_code') === false && strpos($ordersJs, 'localStorage') === false,
+    'the New Order draft stays in the tab and never contains the device PIN'
 );
 
 echo "OK: security and financial regression checks passed\n";

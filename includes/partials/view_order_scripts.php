@@ -75,8 +75,7 @@ $(document).ready(function() {
             }
         }).fail(function(xhr) {
             btn.prop('disabled', false).html(invoiceBtnHtml);
-            const msg = (xhr.responseJSON && xhr.responseJSON.message) ? xhr.responseJSON.message : <?php echo $crmJs(__('error')); ?>;
-            showAlert(msg);
+            crmShowRequestError(xhr, () => $('#expressInvoiceForm').trigger('submit'));
         });
     });
 
@@ -128,18 +127,17 @@ $(document).ready(function() {
             return;
         }
         $submit.prop('disabled', true);
-        const fail = function(message) {
-            $submit.prop('disabled', false);
-            showAlert(<?php echo $crmJs(__('error') . ': '); ?> + message);
-        };
+        const retry = () => postFormOnce($form, url);
         $.post(url, $form.serialize(), function(res) {
             if (res && res.success) {
                 location.reload();
             } else {
-                fail((res && res.message) || '');
+                $submit.prop('disabled', false);
+                showAlert((res && res.message) || window.LANG_SERVER_ERROR);
             }
         }, 'json').fail(function(xhr) {
-            fail((xhr.responseJSON && xhr.responseJSON.message) || window.LANG_NETWORK_ERROR || '');
+            $submit.prop('disabled', false);
+            crmShowRequestError(xhr, retry);
         });
     }
 
@@ -429,23 +427,11 @@ $(document).ready(function() {
                     showAlert(<?php echo $crmJs(__('error') . ': '); ?> + res.message);
                     return;
                 }
-                const snippet = (text || '').toString().replace(/\s+/g, ' ').slice(0, 180);
-                showAlert(<?php echo $crmJs(__('error') . ': ' . __('network_error')); ?>
-                    + (xhr && xhr.status ? ' [' + xhr.status + ']' : '')
-                    + (snippet ? ' — ' + snippet : ''));
+                showAlert(window.LANG_SERVER_ERROR);
             },
             error: function(xhr) {
                 btn.prop('disabled', false).html(oldHtml);
-                const text = xhr && xhr.responseText ? xhr.responseText : '';
-                const res = parseApiPayload(text);
-                if (res && res.message) {
-                    showAlert(res.message);
-                    return;
-                }
-                const snippet = text.toString().replace(/\s+/g, ' ').slice(0, 180);
-                showAlert(<?php echo $crmJs(__('network_error')); ?>
-                    + (xhr && xhr.status ? ' [' + xhr.status + ']' : '')
-                    + (snippet ? ' — ' + snippet : ''));
+                crmShowRequestError(xhr, () => $('#editOrderFullForm').trigger('submit'));
             }
         });
     });
@@ -613,15 +599,14 @@ function showStatusConfirmModal(form) {
                 restoreBtn();
                 if (res && res.message) {
                     showAlert(<?php echo $crmJs(__('error') . ': '); ?> + res.message);
-                } else if (typeof raw === 'string' && raw.trim() !== '') {
-                    showAlert(<?php echo $crmJs(__('error') . ': '); ?> + raw.trim());
                 } else {
-                    showAlert(<?php echo $crmJs(__('error')); ?>);
+                    showAlert(window.LANG_SERVER_ERROR);
                 }
             }).fail(function(xhr) {
                 restoreBtn();
-                const text = (xhr && xhr.responseText) ? xhr.responseText : '';
-                showAlert(<?php echo $crmJs(__('error')); ?> + (text ? ': ' + text : ''));
+                // The typed status, reason and price stay in the form behind this dialog.
+                crmHideModal(modal[0]);
+                crmShowRequestError(xhr, function() { showStatusConfirmModal(form); });
             });
         } catch (err) {
             restoreBtn();

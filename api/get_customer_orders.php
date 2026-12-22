@@ -265,7 +265,7 @@ try {
             foreach ($invStmt->fetchAll(PDO::FETCH_ASSOC) as $inv) {
                 $invStatus = (string)($inv['status'] ?? 'issued');
                 $invType = (string)($inv['invoice_type'] ?? 'invoice');
-                $invMeta = customerInvoiceStatusMeta($invStatus);
+                $invMeta = customerInvoiceStatusMeta(crmInvoiceDisplayStatus($inv));
                 $invOid = !empty($inv['order_id']) ? (int)$inv['order_id'] : null;
 
                 $invPayload = [

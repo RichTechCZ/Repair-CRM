@@ -37,8 +37,9 @@ require_once __DIR__ . '/../includes/config.php';
 // Handle the public entry point before API rate limiting. On this host the
 // shared bootstrap cannot safely produce its form redirect for an anonymous
 // request and Apache returns an empty 500 instead.
+// The New Order draft waits in the browser tab, so signing in returns to the form.
 if (empty($_SESSION['user_id'])) {
-    header('Location: ../login.php', true, 302);
+    header('Location: ../login.php?next=new_order', true, 302);
     exit;
 }
 
@@ -56,7 +57,7 @@ api_bootstrap([
     'rate' => 'add_order',
     'fail' => static function (string $message, int $status): void {
         if ($status === 401) {
-            header('Location: ../login.php');
+            header('Location: ../login.php?next=new_order');
             exit;
         }
         $_SESSION['order_form_error'] = $message;

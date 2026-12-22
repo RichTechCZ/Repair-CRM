@@ -1403,6 +1403,47 @@
             }
         );
 
+        const newCustomerForm = document.getElementById('newCustomerForm');
+        const duplicatesBox = document.getElementById('customerDuplicates');
+        function createCustomer(allowDuplicate) {
+            const submit = newCustomerForm.querySelector('[type="submit"]');
+            submit.disabled = true;
+            window.$.ajax({
+                url: newCustomerForm.action,
+                method: 'POST',
+                dataType: 'json',
+                data: window.$(newCustomerForm).serialize() + '&response_format=json' + (allowDuplicate ? '&allow_duplicate=1' : '')
+            }).done(function (res) {
+                if (res && res.success) {
+                    window.location.href = 'customers.php?success=1';
+                    return;
+                }
+                submit.disabled = false;
+                window.showAlert((res && res.message) || window.LANG_SERVER_ERROR);
+            }).fail(function (xhr) {
+                submit.disabled = false;
+                const duplicates = (xhr.responseJSON && xhr.responseJSON.duplicates) || [];
+                if (!duplicates.length) {
+                    window.crmShowRequestError(xhr, function () { createCustomer(allowDuplicate); });
+                    return;
+                }
+                window.crmShowCustomerDuplicates(duplicatesBox, duplicates, function (customer) {
+                    const modalEl = document.getElementById('newCustomerModal');
+                    modalEl.addEventListener('hidden.bs.modal', function () {
+                        openCustomerCard(customer.id, 'repairs', customer.label);
+                    }, { once: true });
+                    window.bootstrap.Modal.getInstance(modalEl).hide();
+                }, function () { createCustomer(true); });
+            });
+        }
+        if (newCustomerForm) {
+            newCustomerForm.addEventListener('submit', function (event) {
+                event.preventDefault();
+                createCustomer(false);
+            });
+            document.getElementById('newCustomerPhone').addEventListener('input', function () { duplicatesBox.hidden = true; });
+        }
+
         // Card inline Edit form: private/company toggle + ARES + AJAX submit + delete
         document.querySelectorAll('#customerCardEditForm input[name="customer_type"]').forEach(function (radio) {
             radio.addEventListener('change', function () {

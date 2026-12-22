@@ -316,6 +316,7 @@ $(document).ready(function() {
         }
     }
     window.crmFillNewOrderForm = fillNewOrderForm;
+    window.crmReplaceOrderDraft = replaceOrderDraft;
 
 <?php if (!empty($order_form_old)): ?>
     // A failed save returns the operator to the form with what they typed (PIN and files are never kept).
@@ -412,8 +413,7 @@ $(document).ready(function() {
         $.post('api/update_order_status.php', {
             order_id: id,
             status: status,
-            cancellation_reason: cancellationReason || '',
-            csrf_token: '<?php echo $_SESSION['csrf_token'] ?? ''; ?>'
+            cancellation_reason: cancellationReason || ''
         }, function(res) {
             if (res.success) {
                 showQuickToast('<?php echo crmJsText(__('updated_success')); ?>', 'success');
@@ -422,9 +422,9 @@ $(document).ready(function() {
                 if (btn) btn.prop('disabled', false);
                 showQuickToast(res.message || '<?php echo crmJsText(__('error')); ?>', 'danger');
             }
-        }, 'json').fail(function() {
+        }, 'json').fail(function(xhr) {
             if (btn) btn.prop('disabled', false);
-            showQuickToast('<?php echo crmJsText(__('error')); ?>', 'danger');
+            crmShowRequestError(xhr, function() { performQuickStatusUpdate(id, status, btn, cancellationReason); });
         });
     }
 
@@ -504,7 +504,21 @@ $(document).ready(function() {
     });
 
     // Inline New Customer: AJAX submit and bind to New Order select
-    $('#saveNewCustomerBtn').on('click', function() {
+    const duplicatesBox = document.getElementById('inlineCustomerDuplicates');
+    $('#inline_phone').on('input', function() { duplicatesBox.hidden = true; });
+    $('#saveNewCustomerBtn').on('click', () => saveNewCustomer(false));
+
+    function selectNewOrderCustomer(id, label) {
+        $('.select2-customer').append(new Option(label, id, true, true)).trigger('change');
+        const $panel = $('#newCustomerInlineForm');
+        $('#inline_first_name, #inline_last_name, #inline_phone, #inline_ares_name, #inline_ares_dic, #inline_ico_input, #inline_address').val('');
+        $panel.find('input[name="inline_email"]').val('');
+        $('#inline_company_fields').addClass('d-none');
+        $panel.find('#inline_type_private').prop('checked', true).trigger('input');
+        bootstrap.Collapse.getOrCreateInstance('#inlineNewCustomerPanel', { toggle: false }).hide();
+    }
+
+    function saveNewCustomer(allowDuplicate) {
         const requestRevision = draftRevision;
         const $panel = $('#newCustomerInlineForm');
         const firstName = String($('#inline_first_name').val() || '').trim();
@@ -516,7 +530,7 @@ $(document).ready(function() {
             return;
         }
 
-        const btn = $(this);
+        const btn = $('#saveNewCustomerBtn');
         btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> <?php echo crmJsText(__('saving')); ?>...');
 
         const csrfFromForm = String($panel.closest('form').find('input[name="csrf_token"]').val() || '');
@@ -532,6 +546,7 @@ $(document).ready(function() {
             company_name: $('#inline_ares_name').val() || '',
             dic: $('#inline_ares_dic').val() || '',
             response_format: 'json',
+            allow_duplicate: allowDuplicate ? '1' : '',
             csrf_token: csrfFromForm || csrfFromMeta
         };
 
@@ -549,45 +564,24 @@ $(document).ready(function() {
             const id = Number(res && res.id);
             if (res && res.success && Number.isInteger(id) && id > 0) {
                 const label = (lastName + ' ' + firstName).trim() + (phone ? ' (' + phone + ')' : '');
-                const $select = $('.select2-customer');
-                if ($select.length) {
-                    const newOption = new Option(label, id, true, true);
-                    $select.append(newOption).trigger('change');
-                }
-                // Reset inline form fields
-                $('#inline_first_name, #inline_last_name, #inline_phone, #inline_ares_name, #inline_ares_dic, #inline_ico_input').val('');
-                $panel.find('input[name="inline_email"]').val('');
-                $('#inline_address').val('');
-                $('#inline_company_fields').addClass('d-none');
-                $panel.find('#inline_type_private').prop('checked', true);
-                // Collapse the panel
-                const collapseEl = document.getElementById('inlineNewCustomerPanel');
-                if (collapseEl && window.bootstrap) {
-                    bootstrap.Collapse.getOrCreateInstance(collapseEl, { toggle: false }).hide();
-                }
+                selectNewOrderCustomer(id, label);
             } else {
                 showAlert((res && res.message) || '<?php echo crmJsText(__('add_client_error')); ?>');
             }
         }).fail(function(xhr) {
-            let message = xhr.responseJSON && xhr.responseJSON.message;
-            if (!message && xhr.responseText) {
-                try {
-                    const parsed = JSON.parse(xhr.responseText);
-                    if (parsed && parsed.message) {
-                        message = parsed.message;
-                    }
-                } catch (e) { /* non-JSON body (empty 500, HTML login, etc.) */ }
+            if (requestRevision !== draftRevision) return;
+            const duplicates = (xhr.responseJSON && xhr.responseJSON.duplicates) || [];
+            if (duplicates.length) {
+                crmShowCustomerDuplicates(duplicatesBox, duplicates,
+                    customer => selectNewOrderCustomer(customer.id, customer.label),
+                    () => saveNewCustomer(true));
+                return;
             }
-            if (!message && xhr.status === 403) {
-                message = '<?php echo crmJsText(__('csrf_token_invalid')); ?>';
-            } else if (!message && xhr.status === 401) {
-                message = '<?php echo crmJsText(__('unauthorized')); ?>';
-            }
-            showAlert(message || '<?php echo crmJsText(__('network_error_client')); ?>');
+            crmShowRequestError(xhr, () => saveNewCustomer(allowDuplicate));
         }).always(function() {
             btn.prop('disabled', false).html('<i class="fas fa-check me-2"></i><?php echo crmJsText(__('save')); ?>');
         });
-    });
+    }
 
     // Accounting Modal Logic
     $(document).on('click', '.accounting-btn', function(e) {

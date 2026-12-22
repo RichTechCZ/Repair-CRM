@@ -8,6 +8,8 @@ Root AGENTS.md -> models/AGENTS.md
 
 ## Local Contracts
 
+- Every invoice status shown to a user comes from `crmInvoiceDisplayStatus()` (SQL twin `crmInvoiceDisplayStatusSql()`): an issued regular invoice past `date_due` is overdue. `invoices.status` is not rewritten, and credit notes are never overdue. The Accounting list, search and tiles share `crmInvoiceListCondition()`.
+- `OrderStatusService::formVersion()` is keyed by the CRM data key, not the session, so an open order form stays valid after signing in again.
 - Before migration 010, match only the exact legacy order marker in notes.
 
 - OrderStatusService verifies form snapshots before writes. After commit, log notification and sync failures independently of the order transaction.

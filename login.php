@@ -3,6 +3,8 @@ require_once 'includes/config.php';
 require_once 'includes/functions.php';
 
 $error = false;
+// Fixed destinations only: never redirect to a URL taken from the request.
+$afterLogin = ($_GET['next'] ?? '') === 'new_order' ? 'orders.php?new_order=1' : 'index.php';
 
 // ── Rate limiting ─────────────────────────────────────────────────────────────
 const CRM_LOGIN_MAX_ATTEMPTS = 5;
@@ -171,7 +173,7 @@ if (isset($_POST['login'])) {
                 $_SESSION['tech_id']   = null;
                 invalidatePermissionsCache();
                 recordLoginAttempt($pdo, $username, true);
-                header("Location: index.php");
+                header("Location: {$afterLogin}");
                 exit;
             }
 
@@ -205,7 +207,7 @@ if (isset($_POST['login'])) {
                     : 'manager';
                 invalidatePermissionsCache();
                 recordLoginAttempt($pdo, $username, true);
-                header("Location: index.php");
+                header("Location: {$afterLogin}");
                 exit;
             }
 
@@ -221,7 +223,7 @@ if (isset($_POST['login'])) {
 
 // Redirect if already logged in
 if (isset($_SESSION['user_id'])) {
-    header("Location: index.php");
+    header("Location: {$afterLogin}");
     exit;
 }
 ?>

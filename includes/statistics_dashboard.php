@@ -235,11 +235,6 @@ function crmStatisticsRate($numerator, $denominator): ?float
 }
 
 /** Use event order so a manually backdated current transition still starts the stage clock. */
-function crmCurrentStageStartSql(): string
-{
-    return "COALESCE((SELECT l.changed_at FROM order_status_log l
-                      WHERE l.order_id = o.id ORDER BY l.id DESC LIMIT 1), o.created_at)";
-}
 
 /** Maximum time in the current stage, in seconds. NULL means the stage has no SLA. */
 function crmStageTimeLimitSql(int $newHours, int $progressHours): string

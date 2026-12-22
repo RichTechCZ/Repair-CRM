@@ -1,10 +1,11 @@
 <?php
 require_once 'includes/config.php';
 require_once 'includes/functions.php';
+require_once 'models/OrderStatusService.php';
 require_once 'includes/header.php';
 
 // ── Pagination ────────────────────────────────────────────────────────────────
-$limit  = 13;
+$limit  = 20;
 $page = filter_var($_GET['p'] ?? 1, FILTER_VALIDATE_INT, [
     'options' => ['min_range' => 1, 'max_range' => intdiv(PHP_INT_MAX, $limit)],
 ]) ?: 1;
@@ -16,10 +17,20 @@ $filter_status    = in_array($_GET['filter'] ?? '', $allowed_statuses, true) ? $
 $dashboard_status_groups = getDashboardStatusGroups();
 $canonical_filter_status = canonicalOrderStatus($filter_status ?? '');
 
-$filterUrl = static function (?string $status) use ($searchValue): string {
-    $query = array_filter(['filter' => $status, 'search' => $searchValue], static fn($v) => $v !== null && $v !== '');
+// Technician choice is a workshop-wide filter; scoped technicians always see only their own orders.
+$list_filters = crmOrderListFilters($_GET, !isTechnicianScoped());
+$has_list_filters = array_filter($list_filters, static fn($v) => $v !== null && $v !== '') !== [];
+$list_query = array_filter(
+    ['filter' => $filter_status, 'search' => $searchValue] + $list_filters,
+    static fn($v) => $v !== null && $v !== ''
+);
+$listUrl = static function (array $change) use ($list_query): string {
+    $query = array_filter(array_merge($list_query, $change), static fn($v) => $v !== null && $v !== '');
     return 'orders.php' . ($query ? '?' . http_build_query($query) : '');
 };
+$filterUrl = static fn(?string $status): string => $listUrl(['filter' => $status]);
+$stage_since = [];
+$handover_versions = [];
 $orders       = [];
 $total_orders = 0;
 $imei_counts  = [];
@@ -40,7 +51,8 @@ if (isset($pdo)) {
             $filter_status,
             $limit,
             $offset,
-            clampPage: true
+            clampPage: true,
+            list: $list_filters
         );
         $page = intdiv($search_result['offset'], $limit) + 1;
         $orders = $search_result['orders'];
@@ -56,6 +68,30 @@ if (isset($pdo)) {
             );
             $m_stmt->execute($order_ids);
             $has_media_ids = array_flip($m_stmt->fetchAll(PDO::FETCH_COLUMN));
+        }
+
+        if (!empty($orders)) {
+            $stage_stmt = $pdo->prepare(
+                'SELECT o.id, ' . crmCurrentStageStartSql() . " AS since FROM orders o WHERE o.id IN ($placeholders)"
+            );
+            $stage_stmt->execute($order_ids);
+            $stage_since = $stage_stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+
+            // The handover dialog saves money: send the version of the order the operator is looking at.
+            $ready_ids = array_column(array_filter(
+                $orders,
+                static fn($row) => canonicalOrderStatus($row['status']) === 'Ready'
+            ), 'id');
+            if ($ready_ids) {
+                $ready_stmt = $pdo->prepare('SELECT * FROM orders WHERE id IN (' . implode(',', array_fill(0, count($ready_ids), '?')) . ')');
+                $ready_stmt->execute($ready_ids);
+                foreach ($ready_stmt->fetchAll(PDO::FETCH_ASSOC) as $ready_row) {
+                    $handover_versions[(int)$ready_row['id']] = [
+                        'version' => OrderStatusService::formVersion($ready_row),
+                        'reclamation' => OrderStatusService::isReclamationOrderType($ready_row['order_type']),
+                    ];
+                }
+            }
         }
 
         // Pre-load IMEI/Serial duplicate counts and parts for the page (no N+1)
@@ -201,9 +237,9 @@ if ($order_form_old === null && isset($pdo)) {
             </p>
         </div>
         <form action="<?php echo e($search_action); ?>" method="GET" class="workspace-overview__search" role="search">
-            <?php if ($filter_status !== null): ?>
-                <input type="hidden" name="filter" value="<?php echo e($filter_status); ?>">
-            <?php endif; ?>
+            <?php foreach ($list_query as $key => $value): if ($key === 'search') continue; ?>
+                <input type="hidden" name="<?= e($key) ?>" value="<?= e($value) ?>">
+            <?php endforeach; ?>
             <label for="ordersSearch" class="visually-hidden"><?php echo e(__('search_placeholder')); ?></label>
             <div class="search-shell">
                 <span class="search-shell__icon" aria-hidden="true"></span>
@@ -213,7 +249,7 @@ if ($order_form_old === null && isset($pdo)) {
         </form>
         <div class="page-actions order-list-primary<?php echo $searchValue === '' ? '' : ' order-list-primary--searching'; ?>">
             <?php if ($searchValue !== ''): ?>
-                <a href="<?= e($filter_status ? 'orders.php?' . http_build_query(['filter' => $filter_status]) : 'orders.php') ?>" class="btn btn-outline-secondary"><?= e(__('reset_search')) ?></a>
+                <a href="<?= e($listUrl(['search' => ''])) ?>" class="btn btn-outline-secondary"><?= e(__('reset_search')) ?></a>
             <?php endif; ?>
             <button class="btn btn-primary order-list-new" data-bs-toggle="modal" data-bs-target="#newOrderModal">
                 <i class="fas fa-plus" aria-hidden="true"></i>
@@ -281,6 +317,57 @@ if ($order_form_old === null && isset($pdo)) {
 <?php endif; ?>
 
 <div class="card glass-card shadow-sm ui-ready">
+    <div class="order-filters">
+        <button type="button" class="btn btn-outline-secondary order-filters__toggle d-md-none" data-bs-toggle="collapse" data-bs-target="#orderFilters" aria-controls="orderFilters" aria-expanded="<?= $has_list_filters ? 'true' : 'false' ?>">
+            <i class="fas fa-sliders me-2" aria-hidden="true"></i><?= e(__('order_filters')) ?>
+        </button>
+        <form action="orders.php" method="GET" id="orderFilters" class="collapse d-md-block <?= $has_list_filters ? 'show' : '' ?>">
+            <?php if ($searchValue !== ''): ?>
+                <input type="hidden" name="search" value="<?= e($searchValue) ?>">
+            <?php endif; ?>
+            <div class="order-filters__fields">
+                <label><span><?= e(__('status')) ?></span>
+                    <select name="filter" class="form-select">
+                        <option value=""><?= e(__('all_orders')) ?></option>
+                        <option value="progress" <?= $filter_status === 'progress' ? 'selected' : '' ?>><?= e(__('in_progress_orders')) ?></option>
+                        <?php foreach (getAllStatuses() as $status_option): ?>
+                            <option value="<?= e($status_option) ?>" <?= $canonical_filter_status === $status_option ? 'selected' : '' ?>><?= e(getStatusLabel($status_option)) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <?php if (!isTechnicianScoped()): ?>
+                <label><span><?= e(__('technician')) ?></span>
+                    <select name="technician" class="form-select">
+                        <option value=""><?= e(__('order_filter_all_technicians')) ?></option>
+                        <?php foreach ($techs_list as $t): ?>
+                            <option value="<?= (int)$t['id'] ?>" <?= $list_filters['technician'] === (int)$t['id'] ? 'selected' : '' ?>><?= e($t['name']) ?></option>
+                        <?php endforeach; ?>
+                        <option value="0" <?= $list_filters['technician'] === 0 ? 'selected' : '' ?>><?= e(__('order_filter_unassigned')) ?></option>
+                    </select>
+                </label>
+                <?php endif; ?>
+                <label><span><?= e(__('order_filter_from')) ?></span>
+                    <input type="date" name="date_from" class="form-control" value="<?= e($list_filters['date_from']) ?>">
+                </label>
+                <label><span><?= e(__('order_filter_to')) ?></span>
+                    <input type="date" name="date_to" class="form-control" value="<?= e($list_filters['date_to']) ?>">
+                </label>
+                <label><span><?= e(__('sort_label')) ?></span>
+                    <select name="sort" class="form-select">
+                        <?php foreach (['' => 'order_sort_newest', 'oldest' => 'order_sort_oldest', 'stage' => 'order_sort_stage', 'amount' => 'order_sort_amount'] as $sort_key => $sort_label): ?>
+                            <option value="<?= e($sort_key) ?>" <?= $list_filters['sort'] === $sort_key ? 'selected' : '' ?>><?= e(__($sort_label)) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <div class="order-filters__actions">
+                    <button type="submit" class="btn btn-primary"><?= e(__('apply_btn')) ?></button>
+                    <?php if ($has_list_filters): ?>
+                        <a class="btn btn-outline-secondary" href="<?= e($listUrl(array_fill_keys(array_keys($list_filters), null))) ?>"><?= e(__('order_filters_reset')) ?></a>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </form>
+    </div>
     <div class="card-body p-0">
         <div class="table-responsive table-scroll-touch orders-table-wrap">
             <table class="table table-hover align-middle mb-0 table-mobile-cards order-list-table">
@@ -360,16 +447,14 @@ if ($order_form_old === null && isset($pdo)) {
                             <td class="order-list-status" data-label="<?php echo e(__('status')); ?>">
                                 <?php echo getStatusBadge($order['status']); ?>
                                 <?php if(!empty($order['shipping_method'])): ?>
-                                    <div class="mt-1 small text-info"><i class="fas fa-truck me-1"></i><?php echo htmlspecialchars($order['shipping_method']); ?></div>
+                                    <div class="mt-1 small text-info"><i class="fas fa-truck me-1" aria-hidden="true"></i><?php echo e(crmShippingMethods()[$order['shipping_method']] ?? $order['shipping_method']); ?></div>
                                 <?php endif; ?>
                                 <div class="small text-white-75 mt-1">
-                                    <i class="far fa-clock me-1"></i><?php echo date('d.m.Y H:i', strtotime($order['updated_at'])); ?>
+                                    <span class="text-nowrap" title="<?= e(__('order_stage_since')) ?>"><i class="far fa-clock me-1" aria-hidden="true"></i><?php echo date('d.m.Y H:i', strtotime($stage_since[$order['id']] ?? $order['created_at'])); ?></span>
+                                    <?php if(!empty($order['tech_name'])): ?>
+                                    <span class="text-nowrap"><i class="fas fa-user-cog me-1" aria-hidden="true"></i><?php echo htmlspecialchars($order['tech_name']); ?></span>
+                                    <?php endif; ?>
                                 </div>
-                                <?php if(!empty($order['tech_name'])): ?>
-                                <div class="small text-white-75 mt-1">
-                                    <i class="fas fa-user-cog me-1"></i><?php echo htmlspecialchars($order['tech_name']); ?>
-                                </div>
-                                <?php endif; ?>
                             </td>
                             <td class="order-amount-cell" data-label="<?php echo e(__('amount')); ?>">
                                 <?php
@@ -426,6 +511,19 @@ if ($order_form_old === null && isset($pdo)) {
                                         <i class="fas fa-eye" aria-hidden="true"></i>
                                         <?php echo e(__('open_btn')); ?>
                                     </a>
+                                    <?php if ($can_quick && isset($handover_versions[(int)$order['id']])): ?>
+                                    <button type="button" class="btn btn-primary order-handover-btn"
+                                            data-id="<?= (int)$order['id'] ?>"
+                                            data-version="<?= e($handover_versions[(int)$order['id']]['version']) ?>"
+                                            data-reclamation="<?= $handover_versions[(int)$order['id']]['reclamation'] ? '1' : '' ?>"
+                                            data-client="<?= e(crmCustomerDisplayName($order)) ?>"
+                                            data-device="<?= e(trim($order['device_brand'] . ' ' . $order['device_model'])) ?>"
+                                            data-shipping="<?= e($order['shipping_method'] ?? '') ?>"
+                                            data-final="<?= e($order['final_cost'] ?? '') ?>"
+                                            data-estimate="<?= e($order['estimated_cost'] ?? '') ?>">
+                                        <?= e(__('order_handover')) ?>
+                                    </button>
+                                    <?php endif; ?>
                                     <?php if ($show_quick): ?>
                                     <div class="dropdown">
                                         <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' title="<?php echo e(__('quick_status')); ?>" aria-label="<?php echo e(__('quick_status')); ?>">
@@ -478,11 +576,7 @@ if ($order_form_old === null && isset($pdo)) {
 <nav class="mt-4">
     <ul class="pagination flex-wrap justify-content-center">
         <?php
-        $query_params = array_filter([
-            'filter' => $filter_status,
-            'search' => $searchValue,
-        ], static fn($value) => $value !== null && $value !== '');
-        $url_prefix = $query_params ? '&amp;' . e(http_build_query($query_params)) : '';
+        $url_prefix = $list_query ? '&amp;' . e(http_build_query($list_query)) : '';
         ?>
         
         <li class="page-item <?php echo $page <= 1 ? 'disabled' : ''; ?>">
@@ -563,7 +657,10 @@ if ($order_form_old === null && isset($pdo)) {
 
 
 <!-- New Order Modal -->
-<div class="modal fade" id="newOrderModal" tabindex="-1" aria-labelledby="newOrderModalTitle">
+<div class="modal fade" id="newOrderModal" tabindex="-1" aria-labelledby="newOrderModalTitle" data-bs-backdrop="static"
+     data-draft-account="<?= e($_SESSION['user_id']) ?>"
+     data-draft-done="<?= $created_order_id ? '1' : '' ?>"
+     data-draft-skip="<?= $order_form_old !== null || $order_prefill_customer !== null ? '1' : '' ?>">
     <div class="modal-dialog modal-lg">
         <div class="modal-content border-0 shadow">
             <form action="api/add_order.php" method="POST" enctype="multipart/form-data" data-crm-once>
@@ -593,6 +690,10 @@ if ($order_form_old === null && isset($pdo)) {
                     </button>
                 </div>
                 <div class="modal-body">
+                    <div class="alert alert-info d-flex flex-wrap align-items-center justify-content-between gap-2" id="orderDraftNotice" role="status" hidden>
+                        <span><?= e(__('order_draft_restored')) ?></span>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" id="orderDraftDiscard"><?= e(__('order_draft_discard')) ?></button>
+                    </div>
                     <!-- ═══ 1. КЛИЕНТ ═══ -->
                     <div class="mb-2">
                         <div class="d-flex align-items-center mb-2">
@@ -661,6 +762,7 @@ if ($order_form_old === null && isset($pdo)) {
                                                     <div class="col-12">
                                                         <label class="form-label"><?php echo __('phone'); ?> <span class="text-danger">*</span></label>
                                                         <input type="tel" name="phone" id="inline_phone" class="form-control">
+                                                        <div class="customer-duplicates" id="inlineCustomerDuplicates" role="alert" hidden></div>
                                                     </div>
                                                     <div class="col-12">
                                                         <label class="form-label">Email</label>
@@ -884,6 +986,8 @@ if ($order_form_old === null && isset($pdo)) {
 </div>
 
 
+<?php require 'includes/partials/handover_modal.php'; ?>
+
 <!-- Invoice Modal -->
 <div class="modal fade" id="invoiceModal" tabindex="-1" aria-labelledby="ordersInvoiceModalTitle">
     <div class="modal-dialog">
@@ -981,4 +1085,5 @@ if ($order_form_old === null && isset($pdo)) {
 
 
 <?php require_once __DIR__ . '/includes/partials/orders_scripts.php'; ?>
+<script nonce="<?= e(crmCspNonce()) ?>" src="assets/js/orders.js?v=<?= (int)@filemtime(__DIR__ . '/assets/js/orders.js') ?>"></script>
 <?php require_once 'includes/footer.php'; ?>

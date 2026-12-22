@@ -12,6 +12,19 @@
     window.LANG_PREVIEW_LOADING = <?php echo json_encode(__('preview_loading'), $crmFooterJsFlags); ?>;
     window.LANG_PREVIEW_FAILED = <?php echo json_encode(__('preview_load_failed'), $crmFooterJsFlags); ?>;
     window.LANG_PREVIEW_SLOW = <?php echo json_encode(__('preview_load_slow'), $crmFooterJsFlags); ?>;
+    <?php foreach ([
+        'LANG_SERVER_ERROR' => 'request_server_error',
+        'LANG_CONNECTION_LOST' => 'request_connection_lost',
+        'LANG_RETRY' => 'retry',
+        'LANG_SESSION_EXPIRED' => 'session_expired_hint',
+        'LANG_SESSION_EXPIRED_TITLE' => 'session_expired_title',
+        'LANG_SESSION_RESTORED' => 'session_restored',
+        'LANG_SIGN_IN' => 'login_btn',
+        'LANG_CUSTOMER_PHONE_EXISTS' => 'customer_phone_exists',
+        'LANG_CUSTOMER_CREATE_ANYWAY' => 'customer_create_anyway',
+    ] as $crmLangGlobal => $crmLangKey): ?>
+    window.<?= $crmLangGlobal ?> = <?= json_encode(__($crmLangKey), $crmFooterJsFlags) ?>;
+    <?php endforeach; ?>
     window.LANG_OPEN_NEW_TAB = <?php echo json_encode(__('open_in_new_tab'), $crmFooterJsFlags); ?>;
 </script>
 

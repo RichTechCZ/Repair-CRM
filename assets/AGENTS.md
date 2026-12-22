@@ -8,6 +8,10 @@ Root AGENTS.md -> assets/AGENTS.md
 
 ## Local Contracts
 
+- Report failed requests through `crmShowRequestError(xhr, retry)` in `main.js`; never print a raw response body. It offers a retry when offline and a sign-in in a new tab after 401, keeping typed data.
+- Open shared alert and confirm dialogs with `crmShowModal()`, because Bootstrap ignores `show()` while the same dialog is closing.
+- `orders.js` owns the handover dialog and the New Order draft. The draft lives in `sessionStorage` per account, never contains the device PIN or files, and is removed on sign-out and after the order is created.
+- The Orders table has no vertical scroll of its own, and row actions stay in a sticky right column from 768px.
 - On phones, allow wrapping in .mobile-action-header and keep New Order save, cancel, copy and new-customer controls at least 44 CSS pixels high.
 
 - Reset customer actions on card changes. Load repair details and tab data on demand and discard responses from previous selections.

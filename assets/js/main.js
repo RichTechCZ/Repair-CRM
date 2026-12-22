@@ -142,10 +142,107 @@ function crmFetchJson(url, options) {
 }
 window.crmFetchJson = crmFetchJson;
 
+/**
+ * Explain a failed jQuery request in words the operator can act on. Raw response bodies are never shown.
+ * retry repeats the same request after a lost connection.
+ */
+function crmShowRequestError(xhr, retry) {
+    if (xhr.status === 401) {
+        crmAskToSignIn();
+        return;
+    }
+    let body = xhr.responseJSON;
+    if (!body && xhr.responseText) {
+        try { body = JSON.parse(xhr.responseText); } catch (error) { body = null; }
+    }
+    if (body && body.message) {
+        showAlert(String(body.message));
+    } else if (xhr.status) {
+        showAlert(window.LANG_SERVER_ERROR);
+    } else if (typeof retry === 'function') {
+        showConfirm(window.LANG_CONNECTION_LOST, retry, window.LANG_NETWORK_ERROR, undefined, window.LANG_RETRY);
+    } else {
+        showAlert(window.LANG_CONNECTION_LOST, window.LANG_NETWORK_ERROR);
+    }
+}
+window.crmShowRequestError = crmShowRequestError;
+
+let waitingForSignIn = false;
+
+/** Sign in from another tab, then continue here with everything that was typed. */
+function crmAskToSignIn() {
+    showConfirm(window.LANG_SESSION_EXPIRED, function() {
+        window.open('login.php', '_blank', 'noopener');
+    }, window.LANG_SESSION_EXPIRED_TITLE, undefined, window.LANG_SIGN_IN);
+    if (waitingForSignIn) return;
+    waitingForSignIn = true;
+
+    let checking = false;
+    async function resume() {
+        if (checking || document.visibilityState !== 'visible') return;
+        checking = true;
+        const session = await crmFetchJson('api/session_token.php').catch(() => null);
+        checking = false;
+        if (!session || !session.csrf_token || !waitingForSignIn) return;
+        waitingForSignIn = false;
+        window.removeEventListener('focus', resume);
+        document.removeEventListener('visibilitychange', resume);
+        const account = document.querySelector('meta[name="crm-account"]');
+        if (!account || account.content !== session.account) {
+            // Another person signed in: this page belongs to the previous account.
+            window.location.reload();
+            return;
+        }
+        document.querySelector('meta[name="csrf-token"]').content = session.csrf_token;
+        document.querySelectorAll('input[name="csrf_token"]').forEach(input => { input.value = session.csrf_token; });
+        crmHideModal(document.getElementById('globalConfirmModal'));
+        showAlert(window.LANG_SESSION_RESTORED);
+    }
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+}
+
+/** List customers that already use the phone number: pick one of them or create a new one anyway. */
+function crmShowCustomerDuplicates(box, customers, onPick, onCreate) {
+    const message = document.createElement('p');
+    message.textContent = window.LANG_CUSTOMER_PHONE_EXISTS;
+    const buttons = customers.map(function(customer) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-outline-primary btn-sm';
+        button.textContent = customer.label;
+        button.addEventListener('click', function() {
+            box.hidden = true;
+            onPick(customer);
+        });
+        return button;
+    });
+    const create = document.createElement('button');
+    create.type = 'button';
+    create.className = 'btn btn-outline-secondary btn-sm';
+    create.textContent = window.LANG_CUSTOMER_CREATE_ANYWAY;
+    create.addEventListener('click', function() {
+        box.hidden = true;
+        onCreate();
+    });
+    box.replaceChildren(message, ...buttons, create);
+    box.hidden = false;
+    buttons[0]?.focus();
+}
+window.crmShowCustomerDuplicates = crmShowCustomerDuplicates;
+
 function initFormGuards() {
     document.addEventListener('submit', function(event) {
         const form = event.target;
         if (!(form instanceof HTMLFormElement)) return;
+        if (form.getAttribute('action') === 'logout.php') {
+            // Order drafts hold customer data: signing out removes them from the browser.
+            window.crmDraftsClosed = true;
+            try {
+                Object.keys(sessionStorage).filter(key => key.startsWith('crm-order-draft:'))
+                    .forEach(key => sessionStorage.removeItem(key));
+            } catch (error) { /* storage is blocked: nothing was saved */ }
+        }
         const submitter = event.submitter || null;
         const message = (submitter && submitter.dataset.confirm) || form.dataset.confirm || '';
 
@@ -622,7 +719,7 @@ function showAlert(message, title = window.LANG_NOTICE || 'Notice', onHidden = n
                 onHidden();
             }, { once: true });
         }
-        globalAlertModal.show();
+        crmShowModal(globalAlertModal, document.getElementById('globalAlertModal'));
     } else {
         alert(message);
         if (typeof onHidden === 'function') {
@@ -631,11 +728,22 @@ function showAlert(message, title = window.LANG_NOTICE || 'Notice', onHidden = n
     }
 }
 
+/** Bootstrap ignores show() while the same dialog is still closing: open it once it is hidden. */
+function crmShowModal(modal, element) {
+    const isClosing = element.style.display === 'block' && !element.classList.contains('show');
+    if (isClosing) {
+        element.addEventListener('hidden.bs.modal', () => modal.show(), { once: true });
+        return;
+    }
+    modal.show();
+}
+
 /**
  * Show a global confirmation.
  * tone: omitted/'primary' for ordinary confirmations, 'danger' for destructive actions.
+ * okLabel: optional verb for the confirming button.
  */
-function showConfirm(message, onConfirm, title, tone) {
+function showConfirm(message, onConfirm, title, tone, okLabel) {
     if (!globalConfirmModal) initGlobalModals();
 
     document.getElementById('globalConfirmTitle').innerText = title || window.LANG_CONFIRM || 'Confirm';
@@ -645,6 +753,8 @@ function showConfirm(message, onConfirm, title, tone) {
 
     // Replace the button to drop listeners from a previous confirmation.
     const newOk = okBtn.cloneNode(true);
+    newOk.dataset.defaultLabel = okBtn.dataset.defaultLabel || okBtn.textContent;
+    newOk.textContent = okLabel || newOk.dataset.defaultLabel;
     newOk.classList.toggle('btn-danger', tone === 'danger');
     newOk.classList.toggle('btn-primary', tone !== 'danger');
     okBtn.parentNode.replaceChild(newOk, okBtn);
@@ -655,7 +765,7 @@ function showConfirm(message, onConfirm, title, tone) {
     }, { once: true });
     
     if (globalConfirmModal) {
-        globalConfirmModal.show();
+        crmShowModal(globalConfirmModal, document.getElementById('globalConfirmModal'));
     } else {
         if (confirm(message)) onConfirm();
     }

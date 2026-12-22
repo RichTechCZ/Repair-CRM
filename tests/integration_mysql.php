@@ -402,6 +402,66 @@ $pdo->rollBack();
 $ready = searchOrdersList($pdo, '', null, 'Ready', 100, 0, true);
 check($ready['total'] > 0 && array_unique(array_column($ready['orders'], 'status')) === ['Ready'], 'Ready filter excludes Issued');
 
+
+// ── Orders directory filters ────────────────────────────────────────────────
+$listIds = static fn(array $list, ?int $scope = null) => array_map('intval', array_column(
+    searchOrdersList($pdo, '', $scope, null, 500, 0, true, list: $list)['orders'],
+    'id'
+));
+$pdo->exec("UPDATE orders SET created_at = '2023-03-10 23:30:00' WHERE id = 802");
+check($listIds(['date_from' => '2023-03-10', 'date_to' => '2023-03-10']) === [802], 'the period includes the whole last day');
+check($listIds(['technician' => 1], 2) === [], 'a technician filter cannot widen the technician scope');
+$amounts = array_map(
+    static fn($row) => (float)($row['final_cost'] ?? $row['estimated_cost'] ?? 0),
+    searchOrdersList($pdo, '', null, null, 500, 0, true, list: ['sort' => 'amount'])['orders']
+);
+$sortedAmounts = $amounts;
+rsort($sortedAmounts);
+check($amounts === $sortedAmounts, 'amount sort is descending');
+$closedFlags = array_map(
+    static fn($row) => (int)OrderStatusService::isTerminal(canonicalOrderStatus($row['status'])),
+    searchOrdersList($pdo, '', null, null, 500, 0, true, list: ['sort' => 'stage'])['orders']
+);
+$sortedFlags = $closedFlags;
+sort($sortedFlags);
+check($closedFlags === $sortedFlags, 'stage sort lists open orders before closed ones');
+
+// ── Overdue invoices and invoice search ─────────────────────────────────────
+$pdo->exec("INSERT INTO invoices (invoice_number, customer_id, order_id, date_issue, date_tax, date_due, total_amount, status, invoice_type)
+    VALUES ('LATE-1', 2, 802, '2023-01-01', '2023-01-01', '2023-01-15', 700, 'issued', 'invoice'),
+           ('LATE-CN', 2, NULL, '2023-01-01', '2023-01-01', '2023-01-15', -700, 'issued', 'credit_note'),
+           ('FUTURE-1', 2, NULL, CURDATE(), CURDATE(), CURDATE() + INTERVAL 14 DAY, 100, 'issued', 'invoice')");
+$invoiceNumbers = static function (string $status, string $search) use ($pdo): array {
+    [$where, $params] = crmInvoiceListCondition($status, $search);
+    $stmt = $pdo->prepare("SELECT i.* FROM invoices i JOIN customers c ON c.id = i.customer_id WHERE $where ORDER BY i.id");
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as $row) {
+        check($status === '' || crmInvoiceDisplayStatus($row) === $status, 'SQL and PHP agree on the invoice status');
+    }
+    return array_column($rows, 'invoice_number');
+};
+check(in_array('LATE-1', $invoiceNumbers('overdue', ''), true), 'a late issued invoice is listed as overdue');
+check(!array_intersect(['LATE-CN', 'FUTURE-1'], $invoiceNumbers('overdue', '')), 'credit notes and future due dates are not overdue');
+check($invoiceNumbers('', 'late-1') === ['LATE-1'], 'invoices are found by number');
+check(in_array('LATE-1', $invoiceNumbers('', '#802'), true), 'invoices are found by order number');
+check(in_array('LATE-1', $invoiceNumbers('overdue', 'mala eva'), true), 'invoices are found by buyer in any word order');
+
+// ── Duplicate customers ─────────────────────────────────────────────────────
+$adminSession = $_SESSION;
+$_SESSION = ['user_id' => 1, 'role' => 'admin'];
+$pdo->exec("UPDATE customers SET phone = '+420 777 123 456' WHERE id = 2");
+foreach (['777123456', '00420 777-123-456', '+420777123456'] as $phone) {
+    check(array_column(crmFindCustomersByPhone($pdo, $phone), 'id') === [2], "duplicate phone is found: {$phone}");
+}
+check(crmFindCustomersByPhone($pdo, '777 123 457') === [] && crmFindCustomersByPhone($pdo, '123') === [], 'only the full number is a duplicate');
+$pdo->exec("INSERT INTO customers (id, first_name, last_name, phone) VALUES (990, 'Hidden', 'Client', '608111222')");
+$_SESSION = ['user_id' => 't1', 'role' => 'technician', 'tech_id' => 1, '_perms' => [], '_perms_at' => time()];
+check(crmFindCustomersByPhone($pdo, '608111222') === [], 'a technician is not told about customers of other technicians');
+$_SESSION = $adminSession;
+$pdo->exec("DELETE FROM invoices WHERE invoice_number IN ('LATE-1', 'LATE-CN', 'FUTURE-1')");
+$pdo->exec('DELETE FROM customers WHERE id = 990');
+
 if ($failures > 0) {
     fwrite(STDERR, "{$failures} integration check(s) failed\n");
     exit(1);

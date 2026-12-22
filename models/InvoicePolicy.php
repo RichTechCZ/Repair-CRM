@@ -124,10 +124,75 @@ function crmOrderInvoice(PDO $pdo, int $orderId, bool $includeCancelled = false)
 {
     $active = $includeCancelled ? '' : " AND status <> 'cancelled'";
     $stmt = $pdo->prepare(
-        "SELECT id, invoice_number, date_issue, date_due, payment_date, payment_method, status, total_amount
+        "SELECT id, invoice_number, date_issue, date_due, payment_date, payment_method, status, total_amount, invoice_type
          FROM invoices WHERE order_id = ? AND (invoice_type IS NULL OR invoice_type <> 'credit_note') $active
          ORDER BY (status = 'cancelled') ASC, date_issue DESC, id DESC LIMIT 1"
     );
     $stmt->execute([$orderId]);
     return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/**
+ * An issued invoice past its due date is overdue wherever it is shown. The stored status does not change:
+ * edit forms and the MyInvoice sync keep reading invoices.status. Credit notes are never overdue.
+ */
+function crmInvoiceDisplayStatus(array $invoice): string
+{
+    $status = (string)($invoice['status'] ?? '');
+    $isLate = $status === 'issued'
+        && ($invoice['invoice_type'] ?? 'invoice') !== 'credit_note'
+        && !empty($invoice['date_due'])
+        && (string)$invoice['date_due'] < date('Y-m-d');
+    return $isLate ? 'overdue' : $status;
+}
+
+/** SQL twin of crmInvoiceDisplayStatus(). Expects the invoices alias i. */
+function crmInvoiceDisplayStatusSql(): string
+{
+    $today = date('Y-m-d');
+    return "(CASE WHEN i.status = 'issued' AND COALESCE(i.invoice_type, 'invoice') <> 'credit_note'
+                   AND i.date_due < '{$today}' THEN 'overdue' ELSE i.status END)";
+}
+
+/** Whole days after the due date of an overdue invoice, otherwise 0. */
+function crmInvoiceDaysOverdue(array $invoice): int
+{
+    if (crmInvoiceDisplayStatus($invoice) !== 'overdue' || empty($invoice['date_due'])) {
+        return 0;
+    }
+    $days = (new DateTimeImmutable($invoice['date_due']))->diff(new DateTimeImmutable('today'));
+    return $days->invert ? 0 : (int)$days->days;
+}
+
+/**
+ * Invoice list condition: status tile plus search by number, variable symbol, buyer, IČO, phone or order ID.
+ * Expects aliases i (invoices) and c (customers).
+ *
+ * @return array{0:string,1:list<string|int>}
+ */
+function crmInvoiceListCondition(string $status, string $search): array
+{
+    $where = ['1 = 1'];
+    $params = [];
+    if ($status !== '') {
+        $where[] = crmInvoiceDisplayStatusSql() . ' = ?';
+        $params[] = $status;
+    }
+    if ($search !== '') {
+        [$sql, $searchParams] = crmTokenSearchCondition($search, [
+            'i.invoice_number', 'i.variable_symbol', 'i.cust_name_override', 'c.first_name', 'c.last_name', 'c.company', 'c.ico',
+        ]);
+        $digits = crmPhoneQueryDigits($search);
+        if (strlen($digits) >= 6) {
+            $sql .= ' OR ' . crmPhoneDigitsSql('c.phone') . ' LIKE ?';
+            $searchParams[] = '%' . $digits . '%';
+        }
+        if (preg_match('/^#?(\d{1,10})$/D', $search, $match)) {
+            $sql .= ' OR i.order_id = ?';
+            $searchParams[] = (int)$match[1];
+        }
+        $where[] = '(' . $sql . ')';
+        array_push($params, ...$searchParams);
+    }
+    return [implode(' AND ', $where), $params];
 }

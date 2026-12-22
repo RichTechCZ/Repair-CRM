@@ -772,6 +772,89 @@ function formatMoney($amount) {
     return number_format((float)$amount, 2, '.', ' ') . ' ' . $currency;
 }
 
+/** Handover methods as stored in orders.shipping_method. @return array<string,string> value => label */
+function crmShippingMethods(): array
+{
+    return [
+        'Self Pickup' => __('self_pickup'),
+        'Zasilkovna' => 'Zásilkovna',
+        'Ceska Posta' => 'Česká pošta',
+        'PPL' => 'PPL',
+        'DPD' => 'DPD',
+        'GLS' => 'GLS',
+        'Courier' => __('courier'),
+    ];
+}
+
+/** Start of the current order stage. Expects the orders alias o. */
+function crmCurrentStageStartSql(): string
+{
+    return "COALESCE((SELECT l.changed_at FROM order_status_log l
+                      WHERE l.order_id = o.id ORDER BY l.id DESC LIMIT 1), o.created_at)";
+}
+
+/**
+ * Validated Orders directory filters. Unknown or malformed values are ignored.
+ *
+ * @return array{technician:?int,date_from:string,date_to:string,sort:string} technician 0 = unassigned
+ */
+function crmOrderListFilters(array $query, bool $allowTechnician): array
+{
+    $date = static function ($value): string {
+        $parsed = is_string($value) ? DateTimeImmutable::createFromFormat('!Y-m-d', $value) : false;
+        return $parsed && $parsed->format('Y-m-d') === $value ? $value : '';
+    };
+    $technician = $allowTechnician
+        ? filter_var($query['technician'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]])
+        : false;
+    $sort = $query['sort'] ?? '';
+    return [
+        'technician' => $technician === false ? null : $technician,
+        'date_from' => $date($query['date_from'] ?? ''),
+        'date_to' => $date($query['date_to'] ?? ''),
+        'sort' => in_array($sort, ['oldest', 'stage', 'amount'], true) ? $sort : '',
+    ];
+}
+
+function crmOrderListSortSql(string $sort): string
+{
+    return match ($sort) {
+        'oldest' => 'o.created_at ASC, o.id ASC',
+        // Closed orders never wait for anyone, so they follow every open one.
+        'stage' => "(o.status IN ('Issued','Collected','Issued Without Repair','Repair Cancelled','Cancelled')) ASC, "
+            . crmCurrentStageStartSql() . ' ASC, o.id ASC',
+        'amount' => 'COALESCE(o.final_cost, o.estimated_cost, 0) DESC, o.id DESC',
+        default => 'search_relevance DESC, o.created_at DESC, o.id DESC',
+    };
+}
+
+/**
+ * Customers with the same phone number, regardless of formatting or a +420 prefix.
+ * A scoped technician only learns about customers they already share an order with.
+ *
+ * @return list<array{id:int,label:string}>
+ */
+function crmFindCustomersByPhone(PDO $pdo, string $phone): array
+{
+    $digits = crmPhoneQueryDigits(trim($phone));
+    if (strlen($digits) < 6) {
+        return [];
+    }
+    $sql = 'SELECT id, customer_type, first_name, last_name, company, phone FROM customers WHERE '
+        . crmPhoneDigitsSql('customers.phone') . ' IN (?, ?, ?, ?)';
+    $params = [$digits, '00' . $digits, '420' . $digits, '00420' . $digits];
+    if (isTechnicianScoped()) {
+        $sql .= ' AND EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = customers.id AND o.technician_id = ?)';
+        $params[] = currentTechnicianId();
+    }
+    $stmt = $pdo->prepare($sql . ' ORDER BY id LIMIT 5');
+    $stmt->execute($params);
+    return array_map(static fn($row) => [
+        'id' => (int)$row['id'],
+        'label' => crmCustomerDisplayName($row) . ' (' . $row['phone'] . ')',
+    ], $stmt->fetchAll(PDO::FETCH_ASSOC));
+}
+
 function normalizeSearchQuery(string $search): string {
     $normalized = preg_replace('/\s+/u', ' ', trim($search));
     return trim($normalized ?? $search);
@@ -1105,7 +1188,8 @@ function searchOrdersList(
     int $limit = 50,
     int $offset = 0,
     bool $includeTotal = true,
-    bool $clampPage = false
+    bool $clampPage = false,
+    array $list = []
 ): array {
     $search = normalizeSearchQuery($search);
     $limit = max(1, min(500, $limit));
@@ -1143,7 +1227,22 @@ function searchOrdersList(
             $where_clauses[] = buildStatusInCondition('o.status', [$filterStatus], $sql_params);
         }
 
+        // Directory filters from crmOrderListFilters() only narrow the technician scope above.
+        if (($list['technician'] ?? null) !== null) {
+            $where_clauses[] = $list['technician'] > 0 ? 'o.technician_id = ?' : 'COALESCE(o.technician_id, 0) = ?';
+            $sql_params[] = $list['technician'];
+        }
+        if (($list['date_from'] ?? '') !== '') {
+            $where_clauses[] = 'o.created_at >= ?';
+            $sql_params[] = $list['date_from'] . ' 00:00:00';
+        }
+        if (($list['date_to'] ?? '') !== '') {
+            $where_clauses[] = 'o.created_at < ?';
+            $sql_params[] = date('Y-m-d 00:00:00', strtotime($list['date_to'] . ' +1 day'));
+        }
+
         $where_sql = $where_clauses ? (' WHERE ' . implode(' AND ', $where_clauses)) : '';
+        $order_sql = crmOrderListSortSql($list['sort'] ?? '');
 
         try {
             if ($includeTotal) {
@@ -1171,7 +1270,7 @@ function searchOrdersList(
                 . ' JOIN customers c ON o.customer_id = c.id'
                 . ' LEFT JOIN technicians t ON o.technician_id = t.id'
                 . $where_sql
-                . ' ORDER BY search_relevance DESC, o.created_at DESC, o.id DESC'
+                . ' ORDER BY ' . $order_sql
                 . ' LIMIT ' . (int)$limit . ' OFFSET ' . (int)$offset
             );
             $stmt->execute($fetch_params);

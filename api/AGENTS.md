@@ -8,6 +8,8 @@ Root AGENTS.md -> api/AGENTS.md
 
 ## Local Contracts
 
+- `add_customer.php` answers 409 with `duplicates` when the phone already exists; only an explicit `allow_duplicate=1` creates another customer. Scoped technicians are told only about customers they may view.
+- `session_token.php` returns the CSRF token and account of the current session to a page that was open when the previous session expired.
 - Compare the submitted order_version under the order lock for full edits, quick status, delivery and express invoices. Delivery method changes on Issued orders validate the stored final cost and order type.
 
 - Customer active-repair lists and counts include the distinct waiting-for-parts stage.

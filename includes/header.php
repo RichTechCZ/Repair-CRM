@@ -104,6 +104,7 @@ $page_title = $page_titles[$current_page] ?? $company_name;
     <title><?php echo e($company_name); ?> - <?php echo e($page_title); ?></title>
     <!-- CSRF token for AJAX requests -->
     <meta name="csrf-token" content="<?php echo e($_SESSION['csrf_token'] ?? ''); ?>">
+    <meta name="crm-account" content="<?= e($_SESSION['user_id'] ?? '') ?>">
     <!-- Integrity-pinned third-party dependencies -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net">
     <link rel="preconnect" href="https://cdnjs.cloudflare.com">
@@ -151,8 +152,9 @@ $page_title = $page_titles[$current_page] ?? $company_name;
     <script nonce="<?php echo e(crmCspNonce()); ?>">
     // Automatically attach CSRF token to every jQuery AJAX POST request
     $(function() {
-        var csrfToken = $('meta[name="csrf-token"]').attr('content');
         $.ajaxPrefilter(function(options, originalOptions) {
+            // Read on every request: signing in again in another tab replaces the token.
+            var csrfToken = $('meta[name="csrf-token"]').attr('content');
             var method = String(options.type || options.method || 'GET').toUpperCase();
             var data = originalOptions.data !== undefined ? originalOptions.data : options.data;
 
@@ -178,9 +180,7 @@ $page_title = $page_titles[$current_page] ?? $company_name;
 
             if (data && typeof data === 'object') {
                 var payload = $.extend(true, {}, data);
-                if (!payload.csrf_token) {
-                    payload.csrf_token = csrfToken;
-                }
+                payload.csrf_token = csrfToken;
                 options.data = $.param(payload);
                 options.processData = true;
                 return;
@@ -250,6 +250,9 @@ if ($current_page == 'index.php' || $current_page == 'orders.php') {
 } elseif ($current_page == 'inventory.php') {
     $search_action = 'inventory.php';
     $search_placeholder = __('inventory') . ' (ID, ' . __('part_name') . ', ' . __('sku') . '...)';
+} elseif ($current_page == 'accounting.php') {
+    $search_action = 'accounting.php';
+    $search_placeholder = __('invoices_list') . ' (' . __('invoice_number') . ', ' . __('customer') . ', ' . __('ico') . ', ' . __('order') . ' #...)';
 } elseif ($current_page == 'settings.php') {
     $show_search = false;
 }

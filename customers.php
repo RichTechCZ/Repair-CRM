@@ -855,6 +855,7 @@ $hasActiveFilters = ($search !== '' || $filter_type !== '' || $filter_activity !
                         <div class="col-12">
                             <label class="form-label" for="newCustomerPhone"><?php echo e(__('phone')); ?></label>
                             <input type="tel" name="phone" id="newCustomerPhone" class="form-control" maxlength="20" required>
+                            <div class="customer-duplicates" id="customerDuplicates" role="alert" hidden></div>
                         </div>
                         <div class="col-12">
                             <label class="form-label" for="newCustomerEmail">Email</label>
