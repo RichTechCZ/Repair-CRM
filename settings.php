@@ -162,15 +162,20 @@ if (isset($_POST['edit_tech'])) {
     }
     
     $username_val = !empty($username) ? $username : null;
-    if (!empty($password)) {
+    $password_hash = !empty($password) ? password_hash($password, PASSWORD_DEFAULT) : null;
+    if ($password_hash !== null) {
         $sql = "UPDATE technicians SET name = ?, email = ?, phone = ?, specialization = ?, role = ?, telegram_id = ?, is_active = ?, username = ?, password = ?, engineer_rate = ? WHERE id = ?";
-        $params = [$name, $email, $phone, $spec, $role, $tg_id, $active, $username_val, password_hash($password, PASSWORD_DEFAULT), $engineer_rate, $id];
+        $params = [$name, $email, $phone, $spec, $role, $tg_id, $active, $username_val, $password_hash, $engineer_rate, $id];
     } else {
         $sql = "UPDATE technicians SET name = ?, email = ?, phone = ?, specialization = ?, role = ?, telegram_id = ?, is_active = ?, username = ?, engineer_rate = ? WHERE id = ?";
         $params = [$name, $email, $phone, $spec, $role, $tg_id, $active, $username_val, $engineer_rate, $id];
     }
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
+    if ($password_hash !== null && $id === currentTechnicianId()) {
+        // Other sessions of this account end; the one that changed the password continues.
+        $_SESSION['credential_mark'] = crmCredentialMark($password_hash);
+    }
     header("Location: settings.php?tab=staff&updated=1");
     exit;
 }
@@ -557,7 +562,7 @@ require_once 'includes/header.php';
                     <form method="POST" class="row g-2 align-items-center">
                         <?php echo csrfField(); ?>
                         <div class="col-auto">
-                            <select name="lang" class="form-select bg-dark text-white border-secondary">
+                            <select name="lang" aria-label="<?php echo e(__('system_langs')); ?>" class="form-select bg-dark text-white border-secondary">
                                 <option value="ru" <?php echo ($_SESSION['lang'] ?? 'ru') == 'ru' ? 'selected' : ''; ?>>Русский (RU)</option>
                                 <option value="cs" <?php echo ($_SESSION['lang'] ?? 'ru') == 'cs' ? 'selected' : ''; ?>>Čeština (CS)</option>
                             </select>

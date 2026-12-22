@@ -25,9 +25,8 @@ $where_clauses = [];
 $params = [];
 
 if ($search !== '') {
-    $like = '%' . addcslashes($search, "\\%_") . '%';
-    $conditions = ['part_name LIKE ?', 'sku LIKE ?'];
-    $params = [$like, $like];
+    [$condition, $params] = crmInventorySearchCondition($search);
+    $conditions = [$condition];
     if (ctype_digit($search) && strlen($search) <= 10) {
         $conditions[] = 'id = ?';
         $params[] = (int)$search;

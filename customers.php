@@ -105,33 +105,7 @@ if (isset($pdo)) {
         $params = [];
 
         if ($search !== '') {
-            $escaped = addcslashes($search, "\\%_");
-            $term = "%{$escaped}%";
-            $phoneDigitsExpr = crmPhoneDigitsSql('customers.phone');
-            $search_clauses = [
-                'customers.first_name LIKE ?',
-                'customers.last_name LIKE ?',
-                'customers.phone LIKE ?',
-                'customers.email LIKE ?',
-                'customers.ico LIKE ?',
-                'customers.dic LIKE ?',
-                'customers.company LIKE ?',
-                "CONCAT_WS(' ', customers.first_name, customers.last_name) LIKE ?",
-                "CONCAT_WS(' ', customers.last_name, customers.first_name) LIKE ?",
-            ];
-            $search_params = [$term, $term, $term, $term, $term, $term, $term, $term, $term];
-
-            $digits = crmPhoneQueryDigits($search);
-            if (strlen($digits) >= 3) {
-                $search_clauses[] = "{$phoneDigitsExpr} LIKE ?";
-                $search_params[] = '%' . addcslashes($digits, "\\%_") . '%';
-            }
-            if (ctype_digit($search) && strlen($search) <= 10) {
-                $search_clauses[] = 'customers.id = ?';
-                $search_params[] = (int)$search;
-            }
-            $where_parts[] = '(' . implode(' OR ', $search_clauses) . ')';
-            $params = array_merge($params, $search_params);
+            [$where_parts[], $params] = crmCustomerSearchCondition($search);
         }
 
         if ($filter_type === 'company') {

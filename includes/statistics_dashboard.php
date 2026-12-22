@@ -175,20 +175,6 @@ function crmStatisticsStatusDefinitions(): array
     ];
 }
 
-/** @param array<int,string> $values */
-function crmStatisticsInClause(array $values, array &$params): string
-{
-    $values = array_values(array_unique(array_filter(array_map('strval', $values), static function ($value) {
-        return $value !== '';
-    })));
-    if ($values === []) {
-        return 'NULL';
-    }
-
-    $params = array_merge($params, $values);
-    return implode(',', array_fill(0, count($values), '?'));
-}
-
 /**
  * One row per order with the latest relevant lifecycle transition dates.
  */

@@ -2180,6 +2180,11 @@ small,
     background: rgba(201, 154, 99, 0.14) !important;
 }
 
+.btn-check:checked + .btn-outline-primary {
+    background: var(--accent-strong) !important;
+    color: #14171b !important;
+}
+
 .btn-outline-secondary,
 .btn-secondary {
     border-color: var(--border-strong) !important;
@@ -2864,7 +2869,7 @@ small,
 }
 
 .select2-container--default .select2-selection--single .select2-selection__placeholder {
-    color: rgba(176, 183, 194, 0.58) !important;
+    color: var(--text-tertiary) !important;
 }
 
 .select2-container--default .select2-selection--single .select2-selection__arrow {

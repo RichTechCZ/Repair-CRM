@@ -236,7 +236,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
 <div class="d-flex flex-wrap gap-3 justify-content-between align-items-center mb-4 mobile-action-header">
     <div class="d-flex align-items-center">
-        <a href="view_order.php?id=<?php echo (int)$order['id']; ?>" class="btn btn-outline-secondary btn-sm me-3"
+        <a href="view_order.php?id=<?php echo (int)$order['id']; ?>" class="btn btn-outline-secondary btn-sm me-3 flex-shrink-0"
            data-crm-action="navigate-back" data-crm-explicit-return="0">
             <i class="fas fa-arrow-left" aria-hidden="true"></i> <?php echo __('back'); ?>
         </a>
@@ -252,7 +252,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 <?php endif; ?>
 
 <?php if ($error): ?>
-    <div class="alert alert-danger"><?php echo $error; ?></div>
+    <div class="alert alert-danger" role="alert"><?php echo e($error); ?></div>
 <?php endif; ?>
 
 <div class="card">

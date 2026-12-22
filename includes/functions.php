@@ -791,7 +791,66 @@ function normalizePhoneForSearch(string $phone): string
 // Do not turn model names, email addresses or serials into unrelated phone queries.
 function crmPhoneQueryDigits(string $term): string
 {
-    return preg_match('/^\+?[\d().\/ -]+$/D', $term) ? normalizePhoneForSearch($term) : '';
+    if (!preg_match('/^\+?[\d().\/ -]+$/D', $term)) {
+        return '';
+    }
+    $digits = normalizePhoneForSearch($term);
+    // Phones are saved both with and without the country code. The nine national digits match either form.
+    $national = preg_replace('/^(?:00)?420(?=\d{9}$)/D', '', $digits);
+    return preg_replace('/^00(?=[1-9]\d{8,}$)/D', '', $national);
+}
+
+/** @return list<string> Unique words of a search query. Literal punctuation inside a word is kept. */
+function crmSearchTokens(string $search): array
+{
+    $tokens = preg_split('/[\s,;]+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [$search];
+    return array_slice(array_values(array_unique($tokens)), 0, 6);
+}
+
+/**
+ * Every word must occur in at least one of the columns.
+ *
+ * @param list<string> $columns trusted column names
+ * @return array{0:string,1:list<string>}
+ */
+function crmTokenSearchCondition(string $search, array $columns): array
+{
+    $clauses = $params = [];
+    foreach (crmSearchTokens($search) as $token) {
+        $clauses[] = '(' . implode(' LIKE ? OR ', $columns) . ' LIKE ?)';
+        array_push($params, ...array_fill(0, count($columns), '%' . addcslashes($token, "\\%_") . '%'));
+    }
+    return ['(' . implode(' AND ', $clauses) . ')', $params];
+}
+
+/**
+ * Shared by the customer directory and the customer pickers. Queries must read FROM customers without an alias.
+ *
+ * @return array{0:string,1:list<string|int>}
+ */
+function crmCustomerSearchCondition(string $search): array
+{
+    $search = normalizeSearchQuery($search);
+    [$sql, $params] = crmTokenSearchCondition($search, [
+        'customers.first_name', 'customers.last_name', 'customers.company', 'customers.phone',
+        'customers.email', 'customers.ico', 'customers.dic',
+    ]);
+    $digits = crmPhoneQueryDigits($search);
+    if (strlen($digits) >= 3) {
+        $sql .= ' OR ' . crmPhoneDigitsSql('customers.phone') . ' LIKE ?';
+        $params[] = '%' . $digits . '%';
+    }
+    if (preg_match('/^\d{1,10}$/D', $search)) {
+        $sql .= ' OR customers.id = ?';
+        $params[] = (int)$search;
+    }
+    return ['(' . $sql . ')', $params];
+}
+
+/** @return array{0:string,1:list<string>} Shared by the stock page, the part picker and the Telegram bot. */
+function crmInventorySearchCondition(string $search): array
+{
+    return crmTokenSearchCondition(normalizeSearchQuery($search), ['part_name', 'sku']);
 }
 
 function crmPhoneDigitsSql(string $column): string
@@ -911,8 +970,7 @@ function buildOrderSearchQueryParts(
     }
 
     // Keep literal punctuation, including apostrophes, SQL wildcards and serial separators.
-    $rawTokens = preg_split('/[\s,;]+/u', $search, -1, PREG_SPLIT_NO_EMPTY) ?: [$search];
-    $tokens = array_slice(array_unique($rawTokens), 0, 6);
+    $tokens = crmSearchTokens($search);
 
     $fullNameExpr = "TRIM(CONCAT_WS(' ', COALESCE({$customerAlias}.first_name, ''), COALESCE({$customerAlias}.last_name, '')))";
     $reverseNameExpr = "TRIM(CONCAT_WS(' ', COALESCE({$customerAlias}.last_name, ''), COALESCE({$customerAlias}.first_name, '')))";

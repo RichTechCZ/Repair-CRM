@@ -476,7 +476,9 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date, $is_admi
 </div>
 
 <script nonce="<?php echo e(crmCspNonce()); ?>">
+let reportOrdersRequest = 0;
 function showOrdersModal(techId, type, title) {
+    const request = ++reportOrdersRequest;
     const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('reportOrdersModal'));
     document.getElementById('reportOrdersModalTitle').innerText = title + ' <?php echo crmJsText(__('detailed_suffix')); ?>';
     document.getElementById('modalLoading').classList.remove('d-none');
@@ -488,14 +490,15 @@ function showOrdersModal(techId, type, title) {
     const endDate = "<?php echo $end_date; ?>";
     const currentUrl = encodeURIComponent(window.location.href);
 
-    fetch(`api/get_orders_for_report.php?tech_id=${techId}&type=${type}&start_date=${startDate}&end_date=${endDate}`)
-        .then(response => response.json())
+    crmFetchJson(`api/get_orders_for_report.php?tech_id=${techId}&type=${type}&start_date=${startDate}&end_date=${endDate}`)
         .then(res => {
+            // A slower earlier request must not replace the list opened last.
+            if (request !== reportOrdersRequest) return;
             document.getElementById('modalLoading').classList.add('d-none');
             const tbody = document.getElementById('reportOrdersTableBody');
             tbody.innerHTML = '';
 
-            if (res.success && res.data.length > 0) {
+            if (res.data.length > 0) {
                 res.data.forEach(order => {
                     const row = document.createElement('tr');
                     const cost = (order.final_cost !== null && order.final_cost !== undefined && order.final_cost !== '')
@@ -548,6 +551,7 @@ function showOrdersModal(techId, type, title) {
             }
         })
         .catch(err => {
+            if (request !== reportOrdersRequest) return;
             console.error(err);
             // Close modal if error to prevent stuck state
             const modalEl = document.getElementById('reportOrdersModal');

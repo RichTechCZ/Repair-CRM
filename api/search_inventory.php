@@ -18,17 +18,19 @@ $offset = api_search_offset(CRM_INVENTORY_SEARCH_PAGE);
 
 $where = '';
 $params = [];
+$order_by = 'part_name ASC, id ASC';
 if ($term !== '') {
-    // Prefix match on the indexed part name, infix on SKU fragments operators paste.
-    $like = addcslashes($term, '\\%_');
-    $where = 'WHERE part_name LIKE ? OR sku LIKE ?';
-    $params = [$like . '%', '%' . $like . '%'];
+    [$condition, $params] = crmInventorySearchCondition($term);
+    $where = 'WHERE ' . $condition;
+    // Names that start with the typed text come first.
+    $order_by = 'part_name LIKE ? DESC, ' . $order_by;
+    $params[] = addcslashes($term, '\\%_') . '%';
 }
 
 try {
     $stmt = $pdo->prepare(
         "SELECT id, part_name, sku, quantity FROM inventory $where
-         ORDER BY part_name ASC, id ASC
+         ORDER BY $order_by
          LIMIT " . (CRM_INVENTORY_SEARCH_PAGE + 1) . ' OFFSET ' . $offset
     );
     $stmt->execute($params);

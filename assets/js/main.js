@@ -551,6 +551,27 @@ function initGlobalModals() {
  * Ask for a required line of text in the shared modal (never window.prompt).
  * onSubmit receives the trimmed value; closing the dialog cancels.
  */
+// Bootstrap ignores hide() while a modal is still opening. Finish opening, then close.
+const openingModals = new WeakSet();
+document.addEventListener('show.bs.modal', event => {
+    if (!event.defaultPrevented) openingModals.add(event.target);
+});
+document.addEventListener('shown.bs.modal', event => openingModals.delete(event.target));
+document.addEventListener('click', event => {
+    const trigger = event.target.closest?.('[data-bs-dismiss="modal"]');
+    const modalEl = trigger && trigger.closest('.modal');
+    if (modalEl && openingModals.has(modalEl)) crmHideModal(modalEl);
+});
+
+function crmHideModal(modalEl) {
+    const hide = () => bootstrap.Modal.getInstance(modalEl)?.hide();
+    if (openingModals.has(modalEl)) {
+        modalEl.addEventListener('shown.bs.modal', hide, { once: true });
+    } else {
+        hide();
+    }
+}
+
 function showPrompt(label, onSubmit, title) {
     if (!globalPromptModal) initGlobalModals();
     if (!globalPromptModal) return;
@@ -564,6 +585,7 @@ function showPrompt(label, onSubmit, title) {
 
     // Replace the form listener from a previous prompt.
     const freshForm = form.cloneNode(true);
+    delete freshForm.dataset.submitted;
     form.parentNode.replaceChild(freshForm, form);
     const freshInput = freshForm.querySelector('#globalPromptInput');
     freshForm.addEventListener('submit', function(event) {
@@ -574,7 +596,9 @@ function showPrompt(label, onSubmit, title) {
             freshInput.focus();
             return;
         }
-        globalPromptModal.hide();
+        if (freshForm.dataset.submitted) return;
+        freshForm.dataset.submitted = '1';
+        crmHideModal(document.getElementById('globalPromptModal'));
         if (typeof onSubmit === 'function') onSubmit(value);
     });
     globalPromptModal.show();
@@ -626,9 +650,9 @@ function showConfirm(message, onConfirm, title, tone) {
     okBtn.parentNode.replaceChild(newOk, okBtn);
     
     newOk.addEventListener('click', function() {
-        globalConfirmModal.hide();
+        crmHideModal(document.getElementById('globalConfirmModal'));
         if (typeof onConfirm === 'function') onConfirm();
-    });
+    }, { once: true });
     
     if (globalConfirmModal) {
         globalConfirmModal.show();

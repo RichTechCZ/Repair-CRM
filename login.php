@@ -166,6 +166,7 @@ if (isset($_POST['login'])) {
                 $_SESSION['user_id']   = $user['id'];
                 $_SESSION['username']  = $user['username'];
                 $_SESSION['role']      = 'admin';
+                $_SESSION['credential_mark'] = crmCredentialMark($user['password']);
                 $_SESSION['full_name'] = $user['full_name'];
                 $_SESSION['tech_id']   = null;
                 invalidatePermissionsCache();
@@ -196,6 +197,7 @@ if (isset($_POST['login'])) {
                 // users table. Staff capabilities come from the explicit
                 // technician permission allowlist.
                 $_SESSION['role']      = 'technician';
+                $_SESSION['credential_mark'] = crmCredentialMark($tech['password']);
                 $_SESSION['full_name'] = $tech['name'];
                 $_SESSION['tech_id']   = $tech['id'];
                 $_SESSION['internal_role'] = in_array(($tech['role'] ?? ''), ['engineer', 'manager'], true)

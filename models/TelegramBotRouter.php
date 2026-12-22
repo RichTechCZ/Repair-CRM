@@ -397,9 +397,9 @@ final class TelegramBotRouter
                     return;
                 }
 
-                $stmt = $pdo->prepare("SELECT id, part_name, sku, quantity, sale_price FROM inventory WHERE part_name LIKE ? OR sku LIKE ? ORDER BY quantity DESC, id DESC LIMIT 8");
-                $param = '%' . addcslashes($text, "\\%_") . '%';
-                $stmt->execute([$param, $param]);
+                [$condition, $params] = crmInventorySearchCondition($text);
+                $stmt = $pdo->prepare("SELECT id, part_name, sku, quantity, sale_price FROM inventory WHERE $condition ORDER BY quantity DESC, id DESC LIMIT 8");
+                $stmt->execute($params);
                 $items = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
                 if (empty($items)) {

@@ -52,7 +52,9 @@ if (isset($_POST['save_acc_settings'])) {
 
 // Invoice list: one page at a time (the full history grows without bound).
 const CRM_INVOICES_PER_PAGE = 50;
-$invoice_page = max(1, (int)($_GET['p'] ?? 1));
+$invoice_rows = (int)$pdo->query('SELECT COUNT(*) FROM invoices i JOIN customers c ON i.customer_id = c.id')->fetchColumn();
+$invoice_pages = max(1, (int)ceil($invoice_rows / CRM_INVOICES_PER_PAGE));
+$invoice_page = min($invoice_pages, max(1, (int)filter_var($_GET['p'] ?? 1, FILTER_VALIDATE_INT)));
 $stmt = $pdo->prepare("SELECT i.*, c.first_name, c.last_name, c.company
     FROM invoices i JOIN customers c ON i.customer_id = c.id
     ORDER BY i.created_at DESC, i.id DESC
@@ -105,7 +107,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                 <strong class="financial-number"><?php echo (int)$invoice_total_count; ?></strong>
                 ·
                 <?php echo e(__('active_invoice_amount')); ?>
-                <span class="financial-number"><?php echo number_format($invoice_total_amount, 2, '.', ' '); ?> Kč</span>
+                <span class="financial-number text-nowrap"><?php echo number_format($invoice_total_amount, 2, '.', ' '); ?> Kč</span>
             </p>
         </div>
         <div class="page-actions">
@@ -302,7 +304,6 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                                 <?php endif; ?>
                             </tbody>
                         </table>
-                        <?php $invoice_pages = (int)ceil($invoice_total_count / CRM_INVOICES_PER_PAGE); ?>
                         <?php if ($invoice_pages > 1): ?>
                         <nav class="p-3" aria-label="<?php echo e(__('invoices_list')); ?>">
                             <ul class="pagination justify-content-center mb-0">

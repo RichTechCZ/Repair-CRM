@@ -17,21 +17,7 @@ $where_parts = [];
 $order_by = 'created_at DESC, id DESC';
 
 if ($term !== '') {
-    $like = '%' . addcslashes($term, "\\%_") . '%';
-    $exact_id = preg_match('/^\d{1,10}$/', $term) ? (int)$term : null;
-    $search_sql = "(first_name LIKE ? OR last_name LIKE ? OR phone LIKE ? OR company LIKE ? OR CONCAT_WS(' ', first_name, last_name) LIKE ? OR CONCAT_WS(' ', last_name, first_name) LIKE ?";
-    $params = [$like, $like, $like, $like, $like, $like];
-    $digits = crmPhoneQueryDigits($term);
-    if (strlen($digits) >= 3) {
-        $search_sql .= ' OR ' . crmPhoneDigitsSql('phone') . ' LIKE ?';
-        $params[] = '%' . $digits . '%';
-    }
-    if ($exact_id !== null) {
-        $search_sql .= " OR id = ?";
-        $params[] = $exact_id;
-    }
-    $search_sql .= ')';
-    $where_parts[] = $search_sql;
+    [$where_parts[], $params] = crmCustomerSearchCondition($term);
     $order_by = 'last_name ASC, first_name ASC, id DESC';
 }
 

@@ -220,6 +220,23 @@ try {
     check($find('alPHa', 2) === [103] && !$find('#101', 2), 'case insensitive text and exact ID respect ownership');
     check(!$find('Alhpa') && !$find('unmatchedword'), 'typos and misses must not fall through to all orders');
     check($find('420777123456', 2) === [103] && $find('+420 (777) 123-456', 2) === [103], 'normalized phone across separators');
+    $pdo->exec("UPDATE customers SET phone='777123456', phone_search='777123456' WHERE id=1");
+    foreach (['+420777123456', '+420 777 123 456', '00420 777 123 456', '777123456'] as $phoneTerm) {
+        check($find($phoneTerm, 2) === [103], 'phone saved without a country code: ' . $phoneTerm);
+    }
+    $names = static function (string $q) use ($pdo): array {
+        [$sql, $params] = crmCustomerSearchCondition($q);
+        $stmt = $pdo->prepare("SELECT id FROM customers WHERE $sql ORDER BY id");
+        $stmt->execute($params);
+        return array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    };
+    check($names('+420 777 123 456') === [1] && $names('jan  demo') === [1] && $names('Demo Novak') === [1]
+        && !$names('Demo Mala') && !$names('%'), 'customer directory matches words across fields and phone formats');
+    $pdo->exec("INSERT INTO inventory (part_name, sku, quantity) VALUES ('Display iPhone 11', 'QZ-9', 1)");
+    [$stockSql, $stockParams] = crmInventorySearchCondition('iphone display');
+    $stock = $pdo->prepare("SELECT part_name FROM inventory WHERE $stockSql");
+    $stock->execute($stockParams);
+    check($stock->fetchAll(PDO::FETCH_COLUMN) === ['Display iPhone 11'], 'stock search finds words in any order');
     $hit = searchOrdersList($pdo, 'Demo & Co', 2, 'Issued');
     check($hit['total'] === 1 && crmCustomerDisplayName($hit['orders'][0]) === 'Demo & Co', 'company name is available for display');
     check(!searchOrdersList($pdo, 'Alpha', 2, 'Ready')['total'], 'status filter and scoped search intersect');

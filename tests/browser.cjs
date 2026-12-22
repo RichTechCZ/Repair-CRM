@@ -49,6 +49,20 @@ async function checkSearch(page, role) {
     assert.equal(await page.locator('[name=update_integrations]').count(), role === 'admin' ? 1 : 0);
     const invalid = await page.request.post('/api/backup_db.php', { form: { 'csrf_token[]': 'x' } });
     assert.equal(invalid.status(), 403);
+    // Clicks landing while the dialog is still opening run the action once and close it.
+    for (const button of ['globalConfirmOk', 'globalConfirmCancel']) {
+        const calls = await page.evaluate(async id => {
+            let count = 0;
+            const dialog = document.getElementById('globalConfirmModal');
+            showConfirm('fixture', () => { count++; });
+            while (!dialog.classList.contains('show')) await new Promise(requestAnimationFrame);
+            document.getElementById(id).click();
+            document.getElementById(id).click();
+            return count;
+        }, button);
+        assert.equal(calls, button === 'globalConfirmOk' ? 1 : 0);
+        await page.locator('#globalConfirmModal').waitFor({ state: 'hidden' });
+    }
     if (role === 'tech') return;
 
     await page.goto('/customers.php?type=private&sort=recent&activity=active&search=' + 'W'.repeat(190));
@@ -60,6 +74,14 @@ async function checkSearch(page, role) {
     await Promise.all([page.waitForNavigation(), page.press('#globalSearch', 'Enter')]);
     const query = new URL(page.url()).searchParams;
     assert.deepEqual(['type', 'sort', 'activity'].map(key => query.get(key)), ['private', 'recent', 'active']);
+    fixture(`$pdo->exec("UPDATE customers SET company='AT&T' WHERE id=1");`);
+    await page.setViewportSize({ width: 1440, height: 812 });
+    await page.goto('/orders.php?new_order=1');
+    await page.locator('.select2-container--open .select2-search__field').fill('t');
+    const option = page.locator('.customer-option', { hasText: 'AT&T' }).first();
+    await option.waitFor();
+    assert.doesNotMatch(await option.innerText(), /amp;/);
+    fixture(`$pdo->exec("UPDATE customers SET company=NULL WHERE id=1");`);
     await page.goto('/customers.php?customer_id=1&lang=ru');
     const repairs = page.locator('#ccRepairsList');
     await repairs.locator('.customer-repair-item').first().waitFor();
@@ -99,6 +121,28 @@ async function checkSearch(page, role) {
     assert.match(await page.locator('tbody').first().innerText(), /Display/);
 }
 
+// Another device signed in to the same account must lose access when the password changes.
+async function checkSessionRevocation(browser, role) {
+    const table = role === 'admin' ? 'users' : 'technicians';
+    const setHash = expr => fixture(`$pdo->prepare("UPDATE ${table} SET password = ? WHERE username = 'fixture_${role}'")
+        ->execute([password_hash(${expr}, PASSWORD_DEFAULT)]);`);
+    const original = readRow(`SELECT password FROM ${table} WHERE username='fixture_${role}'`).password;
+    const context = await browser.newContext({ baseURL });
+    try {
+        const page = await context.newPage();
+        await page.goto('/login.php');
+        await page.fill('#login_username', 'fixture_' + role);
+        await page.fill('#login_password', password);
+        await Promise.all([page.waitForURL(/index\.php/), page.click('button[type=submit]')]);
+        setHash("'another-' . getenv('CRM_QA_PASSWORD')");
+        assert.equal((await context.request.get('/api/search_customers.php')).status(), 401, role + ' session outlived its password');
+    } finally {
+        fixture(`$pdo->prepare("UPDATE ${table} SET password = ? WHERE username = 'fixture_${role}'")
+            ->execute([${JSON.stringify(original).replaceAll('$', '\\$')}]);`);
+        await context.close();
+    }
+}
+
 async function run() {
     fixture(`
         $hash = password_hash(getenv('CRM_QA_PASSWORD'), PASSWORD_DEFAULT);
@@ -125,6 +169,7 @@ async function run() {
             await page.fill('#login_password', password);
             await Promise.all([page.waitForURL(/index\.php/), page.click('button[type=submit]')]);
             await checkSearch(page, role);
+            await checkSessionRevocation(browser, role);
             console.log('Search, filters and settings access passed for ' + role);
             await require('./order-copy.cjs')(page, role);
             for (const lang of ['ru', 'cs']) {

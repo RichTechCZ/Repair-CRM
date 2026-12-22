@@ -634,7 +634,7 @@ assertTrue(!crmValidSearchTerm([]) && !crmValidSearchTerm("\xFF")
     && !crmValidSearchTerm(str_repeat('я', 513)) && crmValidSearchTerm(str_repeat('я', 512)),
     'search parameters must be bounded UTF-8 strings');
 assertSameValue('', crmPhoneQueryDigits('AB1234'), 'do not search the phone by serial digits');
-assertSameValue('420123456789', crmPhoneQueryDigits('+420 (123) 456-789'), 'phone queries support formatting');
+assertSameValue('123456789', crmPhoneQueryDigits('+420 (123) 456-789'), 'phone queries support formatting');
 $serialSearch = buildOrderSearchQueryParts('EXP-1718', 'o', 'c', 't');
 $serialContainsParams = array_values(array_filter(
     $serialSearch['where_params'],
@@ -674,9 +674,22 @@ $phoneSearch = buildOrderSearchQueryParts('+420 777 123 456', 'o', 'c', 't', fal
 assertTrue(
     strpos(implode(' ', $phoneSearch['where_clauses']), 'c.email LIKE ?') !== false
         && strpos(implode(' ', $phoneSearch['where_clauses']), 'REPLACE(') !== false
-        && in_array('%420777123456%', $phoneSearch['where_params'], true),
+        && in_array('%777123456%', $phoneSearch['where_params'], true),
     'phone searches must use normalized digits and keep email in the global field set'
 );
+foreach (['+420777123456', '00420 777 123 456', '420777123456', '777 123 456'] as $phoneTerm) {
+    assertSameValue('777123456', crmPhoneQueryDigits($phoneTerm), 'Czech prefixes must not hide numbers saved without them');
+}
+assertSameValue('421905123456', crmPhoneQueryDigits('00421 905 123 456'), 'the 00 prefix is equal to +');
+assertSameValue('420777', crmPhoneQueryDigits('+420 777'), 'a partial number keeps its digits');
+assertSameValue('350000420777123', crmPhoneQueryDigits('350000420777123'), 'an IMEI is not rewritten as a phone');
+[$customerSql, $customerParams] = crmCustomerSearchCondition('  Novák   50% ');
+assertSameValue(2, substr_count($customerSql, 'customers.company LIKE ?'), 'every customer word is matched separately');
+assertTrue(in_array('%Novák%', $customerParams, true) && in_array('%50\\%%', $customerParams, true)
+    && substr_count($customerSql, '?') === count($customerParams), 'customer search binds escaped words');
+[$stockSql, $stockParams] = crmInventorySearchCondition('iPhone display');
+assertTrue(substr_count($stockSql, ' AND ') === 1 && $stockParams === ['%iPhone%', '%iPhone%', '%display%', '%display%'],
+    'stock words match in any order');
 $nameSearch = buildOrderSearchQueryParts('John Smith', 'o', 'c', 't', false);
 assertTrue(
     strpos(implode(' ', $nameSearch['where_clauses']), 'c.first_name LIKE ?') !== false
@@ -929,8 +942,9 @@ assertTrue(strpos($dateEndpoint, 'FOR UPDATE') < strpos($dateEndpoint, 'currentU
     'order date updates must verify ownership after locking the order');
 $configSource = (string)file_get_contents(__DIR__ . '/../includes/config.php');
 assertTrue(
-    strpos($configSource, 'SELECT is_active FROM technicians') !== false,
-    'deactivated technicians must lose their live session'
+    strpos($configSource, 'SELECT is_active, password FROM technicians') !== false
+        && strpos($configSource, 'crmCredentialMark(') !== false,
+    'deactivated technicians and changed passwords must end live sessions'
 );
 $_SESSION['role'] = 'technician';
 $_SESSION['tech_id'] = 42;

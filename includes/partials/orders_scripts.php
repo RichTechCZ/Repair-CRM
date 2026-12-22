@@ -167,10 +167,12 @@ $(document).ready(function() {
         return $('<div>').text(text).html();
     }
     function highlightMatch(text, term) {
-        if (!term) return escapeHtml(text);
-        const safe = escapeHtml(text);
-        const re = new RegExp('(' + term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'ig');
-        return safe.replace(re, '<span class="match">$1</span>');
+        const words = (term || '').split(/[\s,;]+/).filter(Boolean);
+        if (!words.length) return escapeHtml(text);
+        const re = new RegExp('(' + words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'i');
+        // Escape each fragment after splitting, so a match never lands inside an entity such as &amp;.
+        return String(text).split(re).map((part, index) =>
+            index % 2 ? '<span class="match">' + escapeHtml(part) + '</span>' : escapeHtml(part)).join('');
     }
 
     $('.select2-customer').select2({

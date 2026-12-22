@@ -184,22 +184,33 @@ try {
     crmConfigurationFailure('DB Connection Error: ' . $e->getMessage(), sprintf(__('db_error'), ''));
 }
 
-if (!empty($_SESSION['tech_id'])) {
+/** Marks the password a session was opened with, without keeping its hash in the session. */
+function crmCredentialMark(?string $passwordHash): string {
+    return hash('sha256', (string)$passwordHash);
+}
+
+if (!empty($_SESSION['user_id'])) {
+    $isTechnicianSession = ($_SESSION['role'] ?? '') === 'technician';
     // A failed access check must block the request. Presence is best-effort.
     try {
-        $active_stmt = $pdo->prepare("SELECT is_active FROM technicians WHERE id = ?");
-        $active_stmt->execute([$_SESSION['tech_id']]);
-        $tech_is_active = $active_stmt->fetchColumn();
+        $account_stmt = $pdo->prepare($isTechnicianSession
+            ? 'SELECT is_active, password FROM technicians WHERE id = ?'
+            : 'SELECT 1 AS is_active, password FROM users WHERE id = ?');
+        $account_stmt->execute([$isTechnicianSession ? $_SESSION['tech_id'] : $_SESSION['user_id']]);
+        $account = $account_stmt->fetch();
     } catch (PDOException $e) {
-        crmConfigurationFailure('Technician verification failed: ' . $e->getMessage());
+        crmConfigurationFailure('Account verification failed: ' . $e->getMessage());
     }
-    if ($tech_is_active === false || (int)$tech_is_active !== 1) {
+    $credentialMark = $account ? crmCredentialMark($account['password']) : '';
+    // Sessions opened before this check existed adopt the current password once.
+    $_SESSION['credential_mark'] ??= $credentialMark;
+    if (!$account || (int)$account['is_active'] !== 1 || !hash_equals($credentialMark, $_SESSION['credential_mark'])) {
         $_SESSION = [];
         session_regenerate_id(true);
         $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
         $_SESSION['session_created_at'] = $sessionNow;
         $_SESSION['last_activity_at'] = $sessionNow;
-    } elseif (($sessionNow - (int)($_SESSION['last_seen_written_at'] ?? 0)) >= 60) {
+    } elseif ($isTechnicianSession && ($sessionNow - (int)($_SESSION['last_seen_written_at'] ?? 0)) >= 60) {
         try {
             $upd_stmt = $pdo->prepare("UPDATE technicians SET last_seen = NOW() WHERE id = ?");
             $upd_stmt->execute([$_SESSION['tech_id']]);
