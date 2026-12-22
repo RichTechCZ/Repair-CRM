@@ -152,7 +152,7 @@ $catalog_import_success = isset($_GET['catalog_imported']);
         <div class="card shadow-sm border-0">
             <div class="card-body p-0">
                 <div class="table-responsive table-scroll-touch">
-                    <table class="table table-hover align-middle mb-0 table-mobile-cards">
+                    <table class="table table-hover align-middle mb-0 table-mobile-cards inventory-table">
                         <thead class="table-dark">
                             <tr>
                                 <th class="ps-4"><?php echo __('photo_col'); ?></th>
@@ -178,7 +178,7 @@ $catalog_import_success = isset($_GET['catalog_imported']);
                             <?php else: ?>
                                 <?php foreach ($inventory as $item): ?>
                                 <tr>
-                                    <td class="ps-4" data-label="<?php echo e(__('photo_col')); ?>">
+                                    <td class="ps-4<?php echo trim((string)($item['image_path'] ?? '')) === '' ? ' cell-empty' : ''; ?>" data-label="<?php echo e(__('photo_col')); ?>">
                                         <?php
                                         $itemImgPath = trim((string)($item['image_path'] ?? ''));
                                         $itemImgIsSafeLocal = $itemImgPath !== '' && !preg_match('#^(?:https?:)?//#i', $itemImgPath);
@@ -193,18 +193,18 @@ $catalog_import_success = isset($_GET['catalog_imported']);
                                             </div>
                                         <?php endif; ?>
                                     </td>
-                                    <td data-label="<?php echo e(__('part_name')); ?>">
+                                    <td class="cell-title" data-label="<?php echo e(__('part_name')); ?>">
                                         <div class="fw-bold"><?php echo htmlspecialchars($item['part_name']); ?></div>
                                     </td>
-                                    <td data-label="<?php echo e(__('sku')); ?>"><code><?php echo htmlspecialchars($item['sku']); ?></code></td>
-                                    <td data-label="<?php echo e(__('quantity')); ?>">
+                                    <td class="cell-half" data-label="<?php echo e(__('sku')); ?>"><code><?php echo htmlspecialchars($item['sku']); ?></code></td>
+                                    <td class="cell-half" data-label="<?php echo e(__('quantity')); ?>">
                                         <span class="fw-medium <?php echo $item['quantity'] <= $item['min_stock'] ? 'text-danger' : ''; ?>">
                                             <?php echo $item['quantity']; ?> <?php echo __('pcs_short'); ?>
                                         </span>
                                     </td>
-                                    <td data-label="<?php echo e(__('buy_price')); ?>"><?php echo $item['cost_price'] === null ? '—' : e(formatMoney($item['cost_price'])); ?></td>
-                                    <td class="fw-bold text-primary" data-label="<?php echo e(__('sell_price')); ?>"><?php echo e(formatMoney($item['sale_price'])); ?></td>
-                                    <td data-label="<?php echo e(__('status')); ?>">
+                                    <td class="cell-half" data-label="<?php echo e(__('buy_price')); ?>"><?php echo $item['cost_price'] === null ? '—' : e(formatMoney($item['cost_price'])); ?></td>
+                                    <td class="fw-bold text-primary cell-half" data-label="<?php echo e(__('sell_price')); ?>"><?php echo e(formatMoney($item['sale_price'])); ?></td>
+                                    <td class="cell-half" data-label="<?php echo e(__('status')); ?>">
                                         <?php if ($item['quantity'] <= 0): ?>
                                             <span class="status-pill status-pill--stock-out"><?php echo __('status_no'); ?></span>
                                         <?php elseif ($item['quantity'] <= $item['min_stock']): ?>
@@ -215,8 +215,8 @@ $catalog_import_success = isset($_GET['catalog_imported']);
                                     </td>
                                     <td class="text-end pe-4 mobile-row-actions" data-label="">
                                         <div class="btn-group btn-group-sm">
-                                            <a href="edit_inventory.php?id=<?php echo $item['id']; ?>" class="btn btn-outline-secondary" title="<?php echo __('edit'); ?>" aria-label="<?php echo __('edit'); ?>: <?php echo htmlspecialchars($item['part_name']); ?>"><i class="fas fa-edit" aria-hidden="true"></i></a>
-                                            <button type="button" class="btn btn-outline-danger" data-crm-action="delete-part" data-crm-id="<?php echo (int)$item['id']; ?>" title="<?php echo __('delete'); ?>" aria-label="<?php echo __('delete'); ?>: <?php echo htmlspecialchars($item['part_name']); ?>"><i class="fas fa-trash" aria-hidden="true"></i></button>
+                                            <a href="edit_inventory.php?id=<?php echo $item['id']; ?>" class="btn btn-outline-secondary" title="<?php echo __('edit'); ?>" aria-label="<?php echo __('edit'); ?>: <?php echo htmlspecialchars($item['part_name']); ?>"><i class="fas fa-edit" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('edit_short')); ?></span></a>
+                                            <button type="button" class="btn btn-outline-danger" data-crm-action="delete-part" data-crm-id="<?php echo (int)$item['id']; ?>" title="<?php echo __('delete'); ?>" aria-label="<?php echo __('delete'); ?>: <?php echo htmlspecialchars($item['part_name']); ?>"><i class="fas fa-trash" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('delete')); ?></span></button>
                                         </div>
                                     </td>
                                 </tr>

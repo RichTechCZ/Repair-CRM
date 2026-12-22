@@ -60,13 +60,13 @@ $reportStatsBatch = getDetailedStatsBatch($pdo, $start_date, $end_date, $is_admi
         <div class="page-header__copy">
             <div class="page-kicker"><?php echo e(get_setting('company_name', 'Repair CRM')); ?></div>
             <h1><?php echo __('reports'); ?></h1>
-            <p class="page-subtitle"><?php echo e($start_date); ?> - <?php echo e($end_date); ?></p>
+            <p class="page-subtitle"><?php echo e(date('d.m.Y', strtotime($start_date))); ?> — <?php echo e(date('d.m.Y', strtotime($end_date))); ?></p>
         </div>
-        <form class="page-actions">
+        <form class="page-actions report-period">
             <input type="hidden" name="tab" value="<?php echo e($active_tab); ?>">
             <?php if($selected_tech_id): ?><input type="hidden" name="tech_id" value="<?php echo (int)$selected_tech_id; ?>"><?php endif; ?>
-            <input type="date" name="start_date" class="form-control form-control-sm" value="<?php echo e($start_date); ?>" aria-label="<?php echo e(__('statistics_start_date')); ?>">
-            <input type="date" name="end_date" class="form-control form-control-sm" value="<?php echo e($end_date); ?>" aria-label="<?php echo e(__('statistics_end_date')); ?>">
+            <label><span><?php echo e(__('statistics_start_date')); ?></span><input type="date" name="start_date" class="form-control form-control-sm" value="<?php echo e($start_date); ?>"></label>
+            <label><span><?php echo e(__('statistics_end_date')); ?></span><input type="date" name="end_date" class="form-control form-control-sm" value="<?php echo e($end_date); ?>"></label>
             <button type="submit" class="btn btn-sm btn-primary px-3"><?php echo __('update_btn'); ?></button>
         </form>
     </div>

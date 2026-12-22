@@ -403,6 +403,10 @@ body.sidebar-open .skip-link {
         text-align: right !important;
     }
 
+    :is(.order-list-table, .work-queue-table) tbody .order-list-device {
+        padding-left: 0 !important;
+    }
+
     :is(.order-list-table, .work-queue-table) :is(.order-list-id, .order-list-status, .order-list-device)::before {
         display: none;
     }
@@ -471,7 +475,9 @@ body.sidebar-open .skip-link {
         flex-wrap: wrap;
     }
 
-    .statistics-periods__link {
+    .statistics-periods__link,
+    .customer-sort-group__link,
+    .statistics-custom-range .form-control {
         min-height: var(--tap-min);
     }
 
@@ -484,10 +490,6 @@ body.sidebar-open .skip-link {
     .work-queue-table tbody tr.work-queue-priority {
         border-color: var(--danger);
         box-shadow: inset 3px 0 0 var(--danger);
-    }
-
-    .app-page--view_order .order-detail-overview-header {
-        display: none !important;
     }
 
     .app-page--view_order .page-actions.page-actions--order > .btn {
@@ -507,11 +509,25 @@ body.sidebar-open .skip-link {
         margin: 0;
     }
 
+    #itemsTable.table-mobile-cards tbody td::before {
+        position: static;
+        width: auto;
+    }
+
+    .table-mobile-cards .accounting-invoice-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--tap-min);
+    }
+
     .accounting-items-table-wrap > .table {
         min-width: 0;
     }
 
     #itemsTable.table-mobile-cards tbody td {
+        display: grid;
+        gap: 0.45rem 0.65rem;
+        padding-left: 0 !important;
         grid-template-columns: minmax(4.5rem, 30%) minmax(0, 1fr);
         align-items: center;
     }

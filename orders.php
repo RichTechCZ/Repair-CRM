@@ -557,7 +557,7 @@ if ($order_form_old === null && isset($pdo)) {
                                     </div>
                                     <?php if (hasPermission('admin_access')): ?>
                                     <button type="button" class="btn btn-outline-secondary accounting-btn" data-id="<?php echo (int)$order['id']; ?>" title="<?php echo e(__('accounting')); ?>" aria-label="<?php echo e(__('accounting')); ?>">
-                                        <i class="fas fa-file-invoice-dollar text-success"></i>
+                                        <i class="fas fa-file-invoice-dollar text-success" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('accounting')); ?></span>
                                     </button>
                                     <?php endif; ?>
                                 </div>

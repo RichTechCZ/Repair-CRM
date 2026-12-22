@@ -57,6 +57,35 @@ function effectiveShippingMethod(form) {
     return fromStatus || fromShippingCard || fromSaved || '';
 }
 
+// Leaving with an unsaved status, delivery or invoice form asks first. Each form is compared with its
+// last saved values, so a successful save of one form does not hide edits in another.
+$(function() {
+    const FORM_BY_URL = {
+        'api/update_order_status.php': 'statusForm',
+        'api/update_shipping.php': 'shippingForm',
+        'api/create_express_invoice.php': 'expressInvoiceForm'
+    };
+    const saved = new Map();
+    Object.values(FORM_BY_URL).forEach(function(id) {
+        const form = document.getElementById(id);
+        if (form) saved.set(id, $(form).serialize());
+    });
+    // A prefilter callback runs before the page's own success handler, which reloads the page.
+    $.ajaxPrefilter(function(settings, original, xhr) {
+        xhr.done(function() {
+            let ok = false;
+            try { ok = JSON.parse(xhr.responseText).success === true; } catch (error) { return; }
+            if (!ok) return;
+            if (original.url === 'api/delete_order.php') saved.clear();
+            saved.delete(FORM_BY_URL[original.url]);
+        });
+    });
+    window.addEventListener('beforeunload', function(event) {
+        const dirty = Array.from(saved).some(([id, values]) => $('#' + id).serialize() !== values);
+        if (dirty) event.preventDefault();
+    });
+});
+
 $(document).ready(function() {
     // Express Invoice Form
     $('#expressInvoiceForm').on('submit', function(e) {

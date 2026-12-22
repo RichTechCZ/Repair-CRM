@@ -15,7 +15,7 @@ if (isset($_SESSION['user_id'])) {
         $pageErrorStatus = 400;
         $pageErrorMessage = __('order_id_missing');
     } else {
-        $stmt = $pdo->prepare("SELECT o.*, c.first_name, c.last_name, c.phone, c.company, t.name as tech_name 
+        $stmt = $pdo->prepare("SELECT o.*, c.first_name, c.last_name, c.phone, c.company, c.customer_type, t.name as tech_name 
                                FROM orders o 
                                JOIN customers c ON o.customer_id = c.id 
                                LEFT JOIN technicians t ON o.technician_id = t.id
@@ -77,6 +77,8 @@ $techs = getActiveTechnicians();
 $status = canonicalOrderStatus($order['status'] ?? 'Accepted');
 $isClosedOrderLocked = OrderStatusService::isTerminal($status) && !hasPermission('admin_access');
 $show_shipping = $status === 'Issued';
+$can_hand_over = $status === 'Ready' && currentUserCanEditOrder((int)$id);
+$deviceName = trim(($order['device_brand'] ?? '') . ' ' . ($order['device_model'] ?? ''));
 $existing_invoice = hasPermission('admin_access') ? crmOrderInvoice($pdo, (int)$id, true) : null;
 $invoiceDiffers = $existing_invoice && $existing_invoice['status'] !== 'cancelled'
     && (float)$existing_invoice['total_amount'] !== (float)($order['final_cost'] ?? $order['estimated_cost'] ?? 0);
@@ -134,12 +136,12 @@ foreach ($status_log as $log_row) {
 <div class="page-header">
     <div class="page-header__copy">
         <div class="page-kicker"><?php echo __('order'); ?></div>
-        <h1>#<?php echo (int)$order['id']; ?> · <?php echo e($order['device_model']); ?></h1>
+        <h1>#<?php echo (int)$order['id']; ?> · <?php echo e($deviceName); ?></h1>
         <p class="page-subtitle"><?php echo __('created'); ?>: <?php echo $created_label; ?></p>
     </div>
-    <div class="order-mobile-status d-lg-none">
+    <div class="order-mobile-status">
         <?php echo getStatusBadge($order['status']); ?>
-        <a href="#order-status-panel" class="btn btn-outline-primary">
+        <a href="#order-status-panel" class="btn btn-outline-primary d-lg-none">
             <?php echo e(__($isClosedOrderLocked ? 'order_status' : 'update_status')); ?>
             <i class="fas fa-arrow-down" aria-hidden="true"></i>
         </a>
@@ -152,7 +154,21 @@ foreach ($status_log as $log_row) {
             <i class="fas fa-arrow-left" aria-hidden="true"></i>
             <span><?php echo __('back'); ?></span>
         </a>
-        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#editOrderFullModal">
+        <?php if ($can_hand_over): ?>
+        <button type="button" class="btn btn-primary order-handover-btn"
+                data-id="<?= (int)$order['id'] ?>"
+                data-version="<?= e($orderVersion) ?>"
+                data-reclamation="<?= OrderStatusService::isReclamationOrderType($order['order_type']) ? '1' : '' ?>"
+                data-client="<?= e(crmCustomerDisplayName($order)) ?>"
+                data-device="<?= e($deviceName) ?>"
+                data-shipping="<?= e($order['shipping_method'] ?? '') ?>"
+                data-final="<?= e($order['final_cost'] ?? '') ?>"
+                data-estimate="<?= e($order['estimated_cost'] ?? '') ?>">
+            <i class="fas fa-check" aria-hidden="true"></i>
+            <span><?= e(__('order_handover')) ?></span>
+        </button>
+        <?php endif; ?>
+        <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editOrderFullModal">
             <i class="fas fa-edit" aria-hidden="true"></i>
             <span><?php echo __('edit'); ?></span>
         </button>
@@ -174,123 +190,120 @@ foreach ($status_log as $log_row) {
 <div class="row">
     <div class="col-md-8">
         <div class="card glass-card mb-4 ui-ready">
-            <div class="card-header order-detail-overview-header bg-transparent border-bottom-0 d-flex justify-content-between align-items-center py-3">
-                <div>
-                    <div class="card-eyebrow"><?php echo __('status'); ?></div>
-                    <h5 class="mb-0 mt-1"><?php echo htmlspecialchars($order['device_brand'] . ' ' . $order['device_model']); ?></h5>
-                </div>
-                <?php echo getStatusBadge($order['status']); ?>
-            </div>
             <div class="card-body">
+                <section class="order-problem mb-4" aria-labelledby="orderProblemTitle">
+                    <h2 class="h6" id="orderProblemTitle"><?php echo e(__('problem')); ?></h2>
+                    <p class="mb-0"><?php echo nl2br(e($order['problem_description'] ?: '—')); ?></p>
+                </section>
+
                 <div class="detail-grid mb-4">
                     <div class="detail-card">
                         <h6><?php echo __('client'); ?></h6>
-                        <?php $viewCustomerFullName = trim((string)($order['first_name'] ?? '') . ' ' . (string)($order['last_name'] ?? '')); ?>
+                        <?php
+                            $viewCustomerName = crmCustomerDisplayName($order);
+                            $viewCustomerContact = trim(($order['last_name'] ?? '') . ' ' . ($order['first_name'] ?? ''));
+                        ?>
                         <p class="mb-1">
                             <?php if (hasPermission('edit_customers') && !empty($order['customer_id'])): ?>
                                 <a href="customers.php?customer_id=<?php echo (int)$order['customer_id']; ?>" class="accounting-invoice-link fw-bold">
-                                    <?php echo e($viewCustomerFullName); ?>
+                                    <?php echo e($viewCustomerName); ?>
                                 </a>
                             <?php else: ?>
-                                <strong><?php echo e($viewCustomerFullName); ?></strong>
+                                <strong><?php echo e($viewCustomerName); ?></strong>
                             <?php endif; ?>
                         </p>
+                        <?php if ($viewCustomerContact !== '' && $viewCustomerContact !== $viewCustomerName): ?>
+                            <p class="text-white-75 small mb-1"><?php echo e($viewCustomerContact); ?></p>
+                        <?php endif; ?>
                         <?= crmPhoneQrTrigger($order['phone'] ?? null, 'text-white-75') ?>
                     </div>
                     <div class="detail-card">
-                        <h6><?php echo __('device_model'); ?></h6>
-                        <p class="mb-1"><strong><?php echo htmlspecialchars($order['device_brand'] . ' ' . $order['device_model']); ?></strong></p>
-                        <p class="text-white-75 mb-1">
-                            <?php echo htmlspecialchars(__($order['device_type'])); ?> | 
-                            <strong><?php echo $order['order_type'] == 'Warranty' ? __('reclamation') : __('Non-Warranty'); ?></strong>
-                        </p>
-                        <h6 class="mt-2 mb-1"><?php echo __('serial_numbers'); ?></h6>
-                        <p class="text-white-75 mb-0 small">
-                            <i class="fas fa-barcode me-1"></i><?php echo __('sn1'); ?>: <?php echo htmlspecialchars($order['serial_number'] ?: '---'); ?>
-                        </p>
-                        <?php if(!empty($order['serial_number_2'])): ?>
-                        <p class="text-white-75 mb-0 small">
-                            <i class="fas fa-barcode me-1"></i><?php echo __('sn2'); ?>: <?php echo htmlspecialchars($order['serial_number_2']); ?>
-                        </p>
-                        <?php endif; ?>
+                        <h6><?php echo __('device'); ?></h6>
+                        <p class="small mb-2"><?php echo e(__($order['device_type'])); ?> · <?php echo e($order['order_type'] === 'Warranty' ? __('reclamation') : __('paid_repair')); ?></p>
+                        <dl class="detail-list">
+                            <dt><?php echo e(__('sn1')); ?></dt>
+                            <dd><?php echo e($order['serial_number'] ?: '—'); ?></dd>
+                            <?php if (!empty($order['serial_number_2'])): ?>
+                            <dt><?php echo e(__('sn2')); ?></dt>
+                            <dd><?php echo e($order['serial_number_2']); ?></dd>
+                            <?php endif; ?>
+                        </dl>
                     </div>
                     <div class="detail-card">
-                        <h6><?php echo __('pin'); ?></h6>
-                        <div class="alert alert-warning bg-transparent border border-warning py-2 mb-0">
-                            <?php if ($pinDecryptFailed): ?>
-                                <span class="text-warning"><?php echo e(__('not_found')); ?> — <?php echo e(__('pin_reenter_notice')); ?></span>
-                            <?php else: ?>
-                                <code class="text-warning"><?php echo htmlspecialchars($order['pin_code'] ?: '---'); ?></code>
-                            <?php endif; ?>
-                        </div>
-                        <h6 class="mt-3"><?php echo __('technician'); ?></h6>
-                        <div class="alert alert-info bg-transparent border border-info py-2 mb-3 text-info">
-                            <i class="fas fa-user-cog me-2"></i><strong><?php echo htmlspecialchars($order['tech_name'] ?: '---'); ?></strong>
-                        </div>
-                        <h6><?php echo __('priority'); ?></h6>
-                        <?php if($order['priority'] == 'High'): ?>
-                            <span class="status-pill status-pill--priority-high"><?php echo __('high'); ?></span>
-                        <?php else: ?>
-                            <span class="status-pill status-pill--priority-normal"><?php echo __('normal'); ?></span>
-                        <?php endif; ?>
+                        <h6><?php echo __('order_work'); ?></h6>
+                        <dl class="detail-list">
+                            <dt><?php echo e(__('technician')); ?></dt>
+                            <dd><?php echo e($order['tech_name'] ?: '—'); ?></dd>
+                            <dt><?php echo e(__('priority')); ?></dt>
+                            <dd><?php if ($order['priority'] === 'High'): ?><span class="status-pill status-pill--priority-high"><?php echo e(__('high')); ?></span><?php else: ?><?php echo e(__('normal')); ?><?php endif; ?></dd>
+                            <dt><?php echo e(__('pin')); ?></dt>
+                            <dd><?php if ($pinDecryptFailed): ?><span class="text-warning"><?php echo e(__('not_found')); ?> — <?php echo e(__('pin_reenter_notice')); ?></span><?php else: ?><span class="financial-number"><?php echo e($order['pin_code'] ?: '—'); ?></span><?php endif; ?></dd>
+                        </dl>
                     </div>
                 </div>
 
-                <div class="row mb-4">
-                    <div class="col-md-12">
-                        <h6><?php echo __('appearance'); ?></h6>
-                        <div class="alert alert-secondary bg-transparent border border-secondary text-white-75 py-2 mb-0 small">
-                            <?php echo htmlspecialchars($order['appearance'] ?: '---'); ?>
-                        </div>
-                    </div>
-                </div>
+                <?php foreach (['appearance' => 'appearance', 'notes' => 'technician_notes', 'cancellation_reason' => 'cancellation_reason'] as $noteLabel => $noteField): ?>
+                    <?php if (trim((string)($order[$noteField] ?? '')) !== ''): ?>
+                    <section class="mb-4">
+                        <h6><?php echo e(__($noteLabel)); ?></h6>
+                        <p class="text-white-75 mb-0"><?php echo nl2br(e($order[$noteField])); ?></p>
+                    </section>
+                    <?php endif; ?>
+                <?php endforeach; ?>
 
-                <h6><?php echo __('problem'); ?></h6>
-                <div class="alert alert-light bg-transparent border border-secondary text-white mb-4">
-                    <?php echo nl2br(htmlspecialchars($order['problem_description'])); ?>
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h6 class="mb-0"><?php echo __('parts_used'); ?></h6>
+                    <?php if (!$isClosedOrderLocked): ?>
+                    <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#addPartModal">
+                        <i class="fas fa-plus me-1"></i> <?php echo __('add_part'); ?>
+                    </button>
+                    <?php endif; ?>
                 </div>
-
-                <?php if(!empty($order['technician_notes'])): ?>
-                <h6><?php echo __('notes'); ?></h6>
-                <div class="alert alert-info border border-info bg-transparent text-info mb-4 small">
-                    <?php echo nl2br(htmlspecialchars($order['technician_notes'])); ?>
-                </div>
-                <?php endif; ?>
-
-                <h6><?php echo __('status_history'); ?></h6>
-                <?php if (!empty($status_log)): ?>
-                <div class="table-responsive mb-4">
-                    <table class="table table-sm table-hover align-middle table-mobile-cards">
-                        <thead class="bg-transparent border-bottom">
-                            <tr>
-                                <th class="text-white-75"><?php echo __('created'); ?></th>
-                                <th class="text-white-75"><?php echo __('status'); ?></th>
-                                <th class="text-white-75"><?php echo __('user'); ?></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($status_log as $log):
-                                $who = $log['username'] ?? $log['tech_name'] ?? '---';
-                            ?>
-                            <tr>
-                                <td class="small text-white-75" data-label="<?php echo e(__('created')); ?>"><?php echo date('d.m.Y H:i', strtotime($log['changed_at'])); ?></td>
-                                <td data-label="<?php echo e(__('status')); ?>"><div class="order-history-transition">
-                                    <?php echo getStatusBadge($log['old_status']); ?>
-                                    <i class="fas fa-arrow-right mx-1 text-white-75" aria-hidden="true"></i>
-                                    <?php echo getStatusBadge($log['new_status']); ?>
-                                </div></td>
-                                <td data-label="<?php echo e(__('user')); ?>"><?php echo htmlspecialchars($who); ?></td>
-                            </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
+                
+                <?php if (empty($order_items)): ?>
+                <p class="empty-line mb-4"><?php echo e(__('no_parts')); ?></p>
                 <?php else: ?>
-                <div class="mb-4">
-                    <div class="empty-state">
-                        <div class="empty-state__mark" aria-hidden="true"></div>
-                        <p class="mb-0"><?php echo e(__('not_found')); ?></p>
-                    </div>
+                <div class="table-responsive mb-4">
+                <table class="table table-sm border align-middle table-mobile-cards mb-0">
+                    <thead class="bg-transparent border-bottom">
+                        <tr>
+                            <th><?php echo __('part_name'); ?></th>
+                            <th class="text-center"><?php echo __('quantity'); ?></th>
+                            <th class="text-end"><?php echo __('price'); ?></th>
+                            <th class="text-end"><?php echo __('sum'); ?></th>
+                            <?php if (!$isClosedOrderLocked): ?>
+                            <th class="text-end" style="width: 80px;"><?php echo __('action'); ?></th>
+                            <?php endif; ?>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php 
+                        $parts_total = 0;
+                        foreach ($order_items as $item): 
+                            $sum = $item['price'] * $item['quantity'];
+                            $parts_total += $sum;
+                        ?>
+                        <tr>
+                            <td data-label="<?php echo e(__('part_name')); ?>"><?php echo e($item['part_name']); ?></td>
+                            <td class="text-center" data-label="<?php echo e(__('quantity')); ?>"><?php echo $item['quantity']; ?></td>
+                            <td class="text-end" data-label="<?php echo e(__('price')); ?>"><?php echo e(formatMoney($item['price'])); ?></td>
+                            <td class="text-end fw-bold" data-label="<?php echo e(__('sum')); ?>"><?php echo e(formatMoney($sum)); ?></td>
+                            <?php if (!$isClosedOrderLocked): ?>
+                            <td class="text-end mobile-row-actions" data-label="">
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-outline-primary" data-crm-action="edit-order-part" data-crm-item="<?php echo e(json_encode($item, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); ?>" title="<?php echo __('edit'); ?>" aria-label="<?php echo e(__('edit') . ': ' . $item['part_name']); ?>">
+                                        <i class="fas fa-edit" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('edit_short')); ?></span>
+                                    </button>
+                                    <button type="button" class="btn btn-outline-danger" data-crm-action="delete-part" data-crm-id="<?php echo (int)$item['id']; ?>" title="<?php echo __('delete'); ?>" aria-label="<?php echo e(__('delete') . ': ' . $item['part_name']); ?>">
+                                        <i class="fas fa-trash" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('delete')); ?></span>
+                                    </button>
+                                </div>
+                            </td>
+                            <?php endif; ?>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
                 </div>
                 <?php endif; ?>
 
@@ -311,10 +324,7 @@ foreach ($status_log as $log_row) {
                     
                     if(empty($attachments)): ?>
                         <div class="col-12">
-                            <div class="empty-state">
-                                <div class="empty-state__mark" aria-hidden="true"></div>
-                                <p class="mb-0"><?php echo e(__('no_media_files')); ?></p>
-                            </div>
+                            <p class="empty-line"><?php echo e(__('no_media_files')); ?></p>
                         </div>
                     <?php else:
                         foreach($attachments as $file): 
@@ -365,67 +375,39 @@ foreach ($status_log as $log_row) {
                     <?php endforeach; endif; ?>
                 </div>
 
-                <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h6 class="mb-0"><?php echo __('parts_used'); ?></h6>
-                    <?php if (!$isClosedOrderLocked): ?>
-                    <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#addPartModal">
-                        <i class="fas fa-plus me-1"></i> <?php echo __('add_part'); ?>
-                    </button>
-                    <?php endif; ?>
-                </div>
-                
+                <h6><?php echo __('status_history'); ?></h6>
+                <?php if (!empty($status_log)): ?>
                 <div class="table-responsive">
-                <table class="table table-sm border align-middle table-mobile-cards mb-0">
-                    <thead class="bg-transparent border-bottom">
-                        <tr>
-                            <th><?php echo __('part_name'); ?></th>
-                            <th class="text-center"><?php echo __('quantity'); ?></th>
-                            <th class="text-end"><?php echo __('price'); ?></th>
-                            <th class="text-end"><?php echo __('sum'); ?></th>
-                            <?php if (!$isClosedOrderLocked): ?>
-                            <th class="text-end" style="width: 80px;"><?php echo __('action'); ?></th>
-                            <?php endif; ?>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php 
-                        $parts_total = 0;
-                        foreach ($order_items as $item): 
-                            $sum = $item['price'] * $item['quantity'];
-                            $parts_total += $sum;
-                        ?>
-                        <tr>
-                            <td data-label="<?php echo e(__('part_name')); ?>"><?php echo e($item['part_name']); ?></td>
-                            <td class="text-center" data-label="<?php echo e(__('quantity')); ?>"><?php echo $item['quantity']; ?></td>
-                            <td class="text-end" data-label="<?php echo e(__('price')); ?>"><?php echo e(formatMoney($item['price'])); ?></td>
-                            <td class="text-end fw-bold" data-label="<?php echo e(__('sum')); ?>"><?php echo e(formatMoney($sum)); ?></td>
-                            <?php if (!$isClosedOrderLocked): ?>
-                            <td class="text-end mobile-row-actions" data-label="">
-                                <div class="btn-group btn-group-sm">
-                                    <button type="button" class="btn btn-outline-primary" data-crm-action="edit-order-part" data-crm-item="<?php echo e(json_encode($item, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)); ?>" title="<?php echo __('edit'); ?>" aria-label="<?php echo e(__('edit') . ': ' . $item['part_name']); ?>">
-                                        <i class="fas fa-edit" aria-hidden="true"></i>
-                                    </button>
-                                    <button type="button" class="btn btn-outline-danger" data-crm-action="delete-part" data-crm-id="<?php echo (int)$item['id']; ?>" title="<?php echo __('delete'); ?>" aria-label="<?php echo e(__('delete') . ': ' . $item['part_name']); ?>">
-                                        <i class="fas fa-trash" aria-hidden="true"></i>
-                                    </button>
-                                </div>
-                            </td>
-                            <?php endif; ?>
-                        </tr>
-                        <?php endforeach; ?>
-                        <?php if(empty($order_items)): ?>
-                        <tr>
-                            <td colspan="<?php echo $isClosedOrderLocked ? '4' : '5'; ?>">
-                                <div class="empty-state">
-                                    <div class="empty-state__mark" aria-hidden="true"></div>
-                                    <p class="mb-0"><?php echo e(__('no_parts')); ?></p>
-                                </div>
-                            </td>
-                        </tr>
-                        <?php endif; ?>
-                    </tbody>
-                </table>
+                    <table class="table table-sm table-hover align-middle table-mobile-cards">
+                        <thead class="bg-transparent border-bottom">
+                            <tr>
+                                <th class="text-white-75"><?php echo __('created'); ?></th>
+                                <th class="text-white-75"><?php echo __('status'); ?></th>
+                                <th class="text-white-75"><?php echo __('user'); ?></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($status_log as $log):
+                                $who = $log['username'] ?? $log['tech_name'] ?? '---';
+                            ?>
+                            <tr>
+                                <td class="small text-white-75" data-label="<?php echo e(__('created')); ?>"><?php echo date('d.m.Y H:i', strtotime($log['changed_at'])); ?></td>
+                                <td data-label="<?php echo e(__('status')); ?>"><div class="order-history-transition">
+                                    <?php echo getStatusBadge($log['old_status']); ?>
+                                    <i class="fas fa-arrow-right mx-1 text-white-75" aria-hidden="true"></i>
+                                    <?php echo getStatusBadge($log['new_status']); ?>
+                                </div></td>
+                                <td data-label="<?php echo e(__('user')); ?>"><?php echo htmlspecialchars($who); ?></td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
                 </div>
+                <?php else: ?>
+                <div class="mb-4">
+                    <p class="empty-line"><?php echo e(__('not_found')); ?></p>
+                </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -486,6 +468,8 @@ foreach ($status_log as $log_row) {
                             <label class="form-label"><?php echo __('cancellation_reason'); ?></label>
                             <textarea name="cancellation_reason" class="form-control" rows="3" placeholder="<?php echo __('cancellation_reason_placeholder'); ?>" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>><?php echo e($order['cancellation_reason'] ?? ''); ?></textarea>
                         </div>
+                        <?php // An issued order edits delivery in its own card below: one field, one save button. ?>
+                        <?php if (!$show_shipping): ?>
                         <div class="mb-3 d-none" id="statusShippingMethodWrap">
                             <label class="form-label"><?php echo __('shipping_method'); ?></label>
                             <select name="shipping_method" class="form-select" <?php echo $isClosedOrderLocked ? 'disabled' : ''; ?>>
@@ -499,6 +483,7 @@ foreach ($status_log as $log_row) {
                                 <option value="Courier" <?php echo ($order['shipping_method'] ?? '') == 'Courier' ? 'selected' : ''; ?>><?php echo __('courier'); ?></option>
                             </select>
                         </div>
+                        <?php endif; ?>
                         <div class="mb-3">
                             <?php if ($invoiceDiffers): ?>
                                 <div class="alert alert-warning small">
@@ -532,7 +517,7 @@ foreach ($status_log as $log_row) {
                         </div>
                         <?php endif; ?>
                         <?php if (!$isClosedOrderLocked): ?>
-                        <button type="submit" class="btn btn-primary w-100 mb-2"><?php echo __('update_status'); ?></button>
+                        <button type="submit" class="btn <?php echo $can_hand_over ? 'btn-outline-primary' : 'btn-primary'; ?> w-100 mb-2"><?php echo __('update_status'); ?></button>
                         <?php endif; ?>
                         <div class="dropdown">
                             <button class="btn btn-outline-secondary w-100 dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
@@ -591,7 +576,7 @@ foreach ($status_log as $log_row) {
                             <input type="hidden" name="shipping_date" value="<?php echo date('Y-m-d\TH:i', strtotime($order['shipping_date'])); ?>">
                         <?php endif; ?>
                     </div>
-                    <button type="submit" class="btn btn-primary w-100"><?php echo __('save'); ?></button>
+                    <button type="submit" class="btn btn-outline-primary w-100"><?php echo __('save'); ?></button>
                 </form>
             </div>
         </div>
@@ -656,7 +641,7 @@ foreach ($status_log as $log_row) {
                         </div>
                     </div>
                     <div class="row g-2 mb-3">
-                        <div class="col-6">
+                        <div class="col-sm-6 col-md-12 col-xxl-6">
                             <label class="form-label"><?php echo __('status'); ?></label>
                             <select name="status" class="form-select">
                                 <option value="draft" <?php echo ($existing_invoice['status'] ?? '') == 'draft' ? 'selected' : ''; ?>><?php echo __('status_draft'); ?></option>
@@ -666,7 +651,7 @@ foreach ($status_log as $log_row) {
                                 <option value="cancelled" <?php echo ($existing_invoice['status'] ?? '') == 'cancelled' ? 'selected' : ''; ?>><?php echo __('status_cancelled'); ?></option>
                             </select>
                         </div>
-                        <div class="col-6">
+                        <div class="col-sm-6 col-md-12 col-xxl-6">
                             <label class="form-label"><?php echo __('payment_method'); ?></label>
                             <select name="payment_method" class="form-select">
                                 <option value="bank_transfer" <?php echo ($existing_invoice['payment_method'] ?? 'bank_transfer') == 'bank_transfer' ? 'selected' : ''; ?>><?php echo __('bank_transfer'); ?></option>
@@ -685,7 +670,7 @@ foreach ($status_log as $log_row) {
                     </div>
                     
                     <div class="d-flex gap-2">
-                        <button type="submit" class="btn btn-primary flex-grow-1">
+                        <button type="submit" class="btn btn-outline-primary flex-grow-1">
                             <i class="fas fa-<?php echo $existing_invoice ? 'save' : 'plus'; ?> me-2"></i>
                             <?php echo $existing_invoice ? __('save') : __('create_invoice'); ?>
                         </button>
@@ -1069,5 +1054,9 @@ foreach ($status_log as $log_row) {
 </div>
 
 
+<?php if ($can_hand_over): ?>
+<?php require __DIR__ . '/includes/partials/handover_modal.php'; ?>
+<script nonce="<?= e(crmCspNonce()) ?>" src="assets/js/orders.js?v=<?= (int)@filemtime(__DIR__ . '/assets/js/orders.js') ?>"></script>
+<?php endif; ?>
 <?php require_once __DIR__ . '/includes/partials/view_order_scripts.php'; ?>
 <?php require_once 'includes/footer.php'; ?>

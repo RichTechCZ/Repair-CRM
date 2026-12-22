@@ -331,12 +331,12 @@ $user_initial = mb_strtoupper(mb_substr((string)($_SESSION['full_name'] ?? 'U'),
     </div>
 
     <nav class="nav flex-column app-nav">
-        <?php foreach ($nav_items as $item): ?>
-            <?php if (!$item['visible']) continue; ?>
-            <?php $is_active = $nav_current === $item['href']; ?>
-            <a class="nav-link <?php echo $is_active ? 'active' : ''; ?>" href="<?php echo e($item['href']); ?>"<?php if ($is_active): ?> aria-current="<?php echo $current_page === $nav_current ? 'page' : 'location'; ?>"<?php endif; ?>>
-                <span class="nav-mark nav-mark--<?php echo e($item['icon']); ?>" aria-hidden="true"></span>
-                <span><?php echo e($item['label']); ?></span>
+        <?php foreach ($nav_items as $nav_item): ?>
+            <?php if (!$nav_item['visible']) continue; ?>
+            <?php $is_active = $nav_current === $nav_item['href']; ?>
+            <a class="nav-link <?php echo $is_active ? 'active' : ''; ?>" href="<?php echo e($nav_item['href']); ?>"<?php if ($is_active): ?> aria-current="<?php echo $current_page === $nav_current ? 'page' : 'location'; ?>"<?php endif; ?>>
+                <span class="nav-mark nav-mark--<?php echo e($nav_item['icon']); ?>" aria-hidden="true"></span>
+                <span><?php echo e($nav_item['label']); ?></span>
             </a>
         <?php endforeach; ?>
     </nav>

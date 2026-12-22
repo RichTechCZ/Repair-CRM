@@ -66,6 +66,8 @@ foreach ($timeline as $timelineRow) {
     );
 }
 
+const STATISTICS_OVERDUE_PREVIEW = 8;
+
 $deviceRows = $statistics['by_device'] ?? [];
 uksort($deviceRows, static function ($leftKey, $rightKey) use ($deviceRows): int {
     return ($deviceRows[$rightKey]['received'] <=> $deviceRows[$leftKey]['received'])
@@ -118,7 +120,7 @@ $summaryCards = [
             <div class="page-kicker"><?php echo e(get_setting('company_name', 'Repair CRM')); ?></div>
             <h1><?php echo e(__('statistics')); ?></h1>
             <p class="page-subtitle">
-                <?php echo e($periodLabel); ?> · <?php echo e($range['start']); ?> — <?php echo e($range['end']); ?>
+                <?php echo e($periodLabel); ?> · <?php echo e(date('d.m.Y', strtotime($range['start']))); ?> — <?php echo e(date('d.m.Y', strtotime($range['end']))); ?>
             </p>
         </div>
         <div class="statistics-page__actions">
@@ -133,10 +135,10 @@ $summaryCards = [
             <form method="get" class="statistics-custom-range">
                 <input type="hidden" name="period" value="custom">
                 <label class="visually-hidden" for="statisticsStartDate"><?php echo e(__('statistics_start_date')); ?></label>
-                <input id="statisticsStartDate" type="date" name="start_date" class="form-control form-control-sm" value="<?php echo e($range['key'] === 'custom' ? $range['start'] : ''); ?>">
+                <input id="statisticsStartDate" type="date" name="start_date" class="form-control form-control-sm" value="<?php echo e($range['start']); ?>">
                 <span aria-hidden="true">—</span>
                 <label class="visually-hidden" for="statisticsEndDate"><?php echo e(__('statistics_end_date')); ?></label>
-                <input id="statisticsEndDate" type="date" name="end_date" class="form-control form-control-sm" value="<?php echo e($range['key'] === 'custom' ? $range['end'] : ''); ?>">
+                <input id="statisticsEndDate" type="date" name="end_date" class="form-control form-control-sm" value="<?php echo e($range['end']); ?>">
                 <button type="submit" class="btn btn-sm btn-primary"><?php echo e(__('statistics_apply')); ?></button>
             </form>
         </div>
@@ -219,7 +221,7 @@ $summaryCards = [
                     <div class="statistics-timeline">
                         <?php foreach ($timeline as $timelineRow): ?>
                             <div class="statistics-timeline__row">
-                                <div class="statistics-timeline__label"><?php echo e($timelineRow['bucket']); ?></div>
+                                <div class="statistics-timeline__label"><?php echo e(preg_match('/^\d{4}-\d{2}-\d{2}$/', $timelineRow['bucket']) ? date('d.m.', strtotime($timelineRow['bucket'])) : $timelineRow['bucket']); ?></div>
                                 <div class="statistics-timeline__bars">
                                     <?php foreach ([
                                         ['key' => 'received', 'class' => 'received'],
@@ -335,7 +337,7 @@ $summaryCards = [
                     </div>
                 <?php else: ?>
                     <div class="statistics-overdue-list">
-                        <?php foreach ($statistics['overdue_orders'] as $overdueOrder): ?>
+                        <?php foreach (array_slice($statistics['overdue_orders'], 0, STATISTICS_OVERDUE_PREVIEW) as $overdueOrder): ?>
                             <a class="statistics-overdue-row" href="view_order.php?id=<?php echo (int)$overdueOrder['id']; ?>">
                                 <span class="statistics-overdue-row__id">#<?php echo (int)$overdueOrder['id']; ?></span>
                                 <span class="statistics-overdue-row__device"><?php echo e(__((string)$overdueOrder['device_type'])); ?></span>
@@ -344,6 +346,9 @@ $summaryCards = [
                             </a>
                         <?php endforeach; ?>
                     </div>
+                    <?php if (($summary['overdue'] ?? 0) > STATISTICS_OVERDUE_PREVIEW): ?>
+                        <a class="btn btn-outline-secondary btn-sm statistics-overdue-all" href="index.php?view=overdue"><?php echo e(__('show_all')); ?></a>
+                    <?php endif; ?>
                 <?php endif; ?>
             </section>
         </div>

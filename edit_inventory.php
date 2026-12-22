@@ -108,7 +108,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h2><?php echo __('edit_product_title'); ?> <?php echo htmlspecialchars($item['part_name']); ?></h2>
+    <h1 class="h2"><?php echo __('edit_product_title'); ?> <?php echo htmlspecialchars($item['part_name']); ?></h1>
     <a href="inventory.php" class="btn btn-outline-secondary"><?php echo __('back_to_inventory'); ?></a>
 </div>
 

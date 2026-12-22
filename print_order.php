@@ -12,7 +12,7 @@ if (!currentUserCanViewOrder($id)) {
     die(__("unauthorized"));
 }
 
-$stmt = $pdo->prepare("SELECT o.*, c.first_name, c.last_name, c.phone, c.address 
+$stmt = $pdo->prepare("SELECT o.*, c.first_name, c.last_name, c.phone, c.address, c.company, c.customer_type 
                        FROM orders o 
                        JOIN customers c ON o.customer_id = c.id 
                        WHERE o.id = ?");
@@ -85,14 +85,19 @@ function _l($key) {
     <div class="info-row">
         <div class="info-col">
             <strong><?php echo mb_strtoupper(_l('client')); ?>:</strong><br>
-            <?php echo htmlspecialchars(trim((string)($order['first_name'] ?? '') . ' ' . (string)($order['last_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?><br>
-            <?php echo _l('phone'); ?>: <?php echo htmlspecialchars((string)($order['phone'] ?? ''), ENT_QUOTES, 'UTF-8'); ?><br>
+            <?php
+                $printCustomer = crmCustomerDisplayName($order);
+                $printContact = trim(($order['last_name'] ?? '') . ' ' . ($order['first_name'] ?? ''));
+            ?>
+            <?php echo e($printCustomer); ?><br>
+            <?php if ($printContact !== '' && $printContact !== $printCustomer): ?><?php echo e($printContact); ?><br><?php endif; ?>
+            <?php if (trim((string)($order['phone'] ?? '')) !== ''): ?><?php echo _l('phone'); ?>: <?php echo e($order['phone']); ?><br><?php endif; ?>
             <?php echo htmlspecialchars((string)($order['address'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
         </div>
         <div class="info-col" style="text-align: right;">
             <strong><?php echo mb_strtoupper(_l('device_model')); ?>:</strong><br>
             <?php echo htmlspecialchars(trim((string)($order['device_brand'] ?? '') . ' ' . (string)($order['device_model'] ?? '')), ENT_QUOTES, 'UTF-8'); ?><br>
-            <?php echo htmlspecialchars((string)($order['device_type'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> | S/N: <?php echo htmlspecialchars((string)($order['serial_number'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
+            <?php echo e(_l((string)($order['device_type'] ?? ''))); ?> | S/N: <?php echo htmlspecialchars((string)($order['serial_number'] ?? ''), ENT_QUOTES, 'UTF-8'); ?>
             <?php if(!empty($order['serial_number_2'])): ?><br><?php echo _l('serial_2'); ?>: <?php echo htmlspecialchars((string)$order['serial_number_2'], ENT_QUOTES, 'UTF-8'); ?><?php endif; ?>
         </div>
     </div>

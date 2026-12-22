@@ -511,7 +511,7 @@ require_once 'includes/header.php';
                                 else echo '<span class="status-pill status-pill--closed">'.__('role_engineer').'</span>';
                                 ?>
                             </td>
-                            <td data-label="<?php echo e(__('spec_col')); ?>"><span class="badge glass-panel text-white border-secondary"><?php echo e($t['specialization']); ?></span></td>
+                            <td<?php echo trim((string)$t['specialization']) === '' ? ' class="cell-empty"' : ''; ?> data-label="<?php echo e(__('spec_col')); ?>"><span class="badge glass-panel text-white border-secondary"><?php echo e($t['specialization']); ?></span></td>
                             <td data-label="Telegram">
                                 <?php if (!empty($t['telegram_id'])): ?>
                                     <code class="small"><?php echo htmlspecialchars($t['telegram_id']); ?></code>
@@ -529,14 +529,14 @@ require_once 'includes/header.php';
                             <td class="text-end" data-label="">
                                 <div class="btn-group btn-group-sm">
                                     <?php if ($is_admin_user): ?>
-                                        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#permModal<?php echo $t['id']; ?>" aria-label="<?php echo e(__('permissions_title') . $t['name']); ?>"><i class="fas fa-shield-alt" aria-hidden="true"></i></button>
+                                        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#permModal<?php echo $t['id']; ?>" aria-label="<?php echo e(__('permissions_title') . $t['name']); ?>"><i class="fas fa-shield-alt" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('staff_rights')); ?></span></button>
                                     <?php endif; ?>
-                                    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editTechModal<?php echo $t['id']; ?>" aria-label="<?php echo e(__('edit_title') . $t['name']); ?>"><i class="fas fa-edit" aria-hidden="true"></i></button>
+                                    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editTechModal<?php echo $t['id']; ?>" aria-label="<?php echo e(__('edit_title') . $t['name']); ?>"><i class="fas fa-edit" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('edit_short')); ?></span></button>
                                     <?php if ($is_admin_user): ?>
                                         <form method="POST" class="d-inline">
                                             <input type="hidden" name="csrf_token" value="<?php echo generateCsrfToken(); ?>">
                                             <input type="hidden" name="delete_tech" value="<?php echo $t['id']; ?>">
-                                            <button type="submit" class="btn btn-outline-danger" data-confirm="<?php echo e(__('delete_confirm')); ?>" aria-label="<?php echo e(__('delete') . ': ' . $t['name']); ?>"><i class="fas fa-trash" aria-hidden="true"></i></button>
+                                            <button type="submit" class="btn btn-outline-danger" data-confirm="<?php echo e(__('delete_confirm')); ?>" aria-label="<?php echo e(__('delete') . ': ' . $t['name']); ?>"><i class="fas fa-trash" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('delete')); ?></span></button>
                                         </form>
                                     <?php endif; ?>
                                 </div>

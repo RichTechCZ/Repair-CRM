@@ -226,6 +226,14 @@ if (isset($_SESSION['user_id'])) {
     header("Location: {$afterLogin}");
     exit;
 }
+
+// The setup hint is for a fresh install only; staff must not see it on a working CRM.
+$needsFirstAdmin = false;
+try {
+    $needsFirstAdmin = !$pdo->query('SELECT 1 FROM users LIMIT 1')->fetchColumn();
+} catch (Throwable $setupError) {
+    error_log('Login setup hint: ' . $setupError->getMessage());
+}
 ?>
 <!DOCTYPE html>
 <html lang="<?php echo e($_SESSION['lang'] ?? 'ru'); ?>" data-bs-theme="dark">
@@ -277,9 +285,11 @@ if (isset($_SESSION['user_id'])) {
                     <button type="submit" name="login" class="btn btn-primary"><?php echo e(__('login_btn')); ?></button>
                 </div>
             </form>
+            <?php if ($needsFirstAdmin): ?>
             <div class="login-note">
                 <p><?php echo e(__('demo_access')); ?></p>
             </div>
+            <?php endif; ?>
         </div>
     </div>
 </div>

@@ -90,7 +90,7 @@ function _l($key) { global $target_lang; return __($key, $target_lang); }
             </div>
             <div>
                 <div class="label"><?php echo mb_strtoupper(_l('device_type')); ?> / <?php echo mb_strtoupper(_l('status')); ?>:</div>
-                <div class="value"><?php echo htmlspecialchars((string)$order['device_type'], ENT_QUOTES, 'UTF-8'); ?> / <?php echo $order['order_type'] == 'Warranty' ? _l('warranty') : _l('non_warranty'); ?></div>
+                <div class="value"><?php echo e(_l((string)$order['device_type'])); ?> / <?php echo $order['order_type'] == 'Warranty' ? _l('warranty') : _l('non_warranty'); ?></div>
             </div>
             <div>
                 <div class="label">S/N:</div>
@@ -102,7 +102,7 @@ function _l($key) { global $target_lang; return __($key, $target_lang); }
             </div>
             <div>
                 <div class="label"><?php echo mb_strtoupper(_l('pin')); ?>:</div>
-                <div class="value" style="font-family: monospace; letter-spacing: 2px;"><?php echo htmlspecialchars((string)($pinDecryptFailed ? _l('pin_decrypt_error') : ($order['pin_code'] ?: _l('not_found'))), ENT_QUOTES, 'UTF-8'); ?></div>
+                <div class="value" style="font-family: monospace; letter-spacing: 2px;"><?php echo htmlspecialchars((string)($pinDecryptFailed ? _l('pin_decrypt_error') : ($order['pin_code'] ?: '—')), ENT_QUOTES, 'UTF-8'); ?></div>
             </div>
             <div>
                 <div class="label"><?php echo mb_strtoupper(_l('priority')); ?>:</div>
@@ -114,7 +114,7 @@ function _l($key) { global $target_lang; return __($key, $target_lang); }
     <div class="section">
         <div class="section-title"><?php echo _l('appearance'); ?></div>
         <div class="problem-box" style="min-height: 40px;">
-            <?php echo nl2br(htmlspecialchars($order['appearance'] ?: _l('not_found'))); ?>
+            <?php echo nl2br(htmlspecialchars($order['appearance'] ?: '—')); ?>
         </div>
     </div>
 
@@ -145,7 +145,7 @@ function _l($key) { global $target_lang; return __($key, $target_lang); }
             <div class="value"><?php echo htmlspecialchars((string)($order['tech_name'] ?: '____________________'), ENT_QUOTES, 'UTF-8'); ?></div>
         </div>
         <div style="text-align: right;">
-            <div class="label"><?php echo mb_strtoupper(_l('save')); ?>:</div>
+            <div class="label"><?php echo mb_strtoupper(_l('signature')); ?>:</div>
             <div style="margin-top: 10px;">____________________</div>
         </div>
     </div>

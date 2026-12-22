@@ -108,6 +108,7 @@ foreach ($invoice_stats as $row) {
     }
 }
 $metric_order = ['paid', 'issued', 'overdue', 'draft', 'cancelled'];
+$accounting_currency = (string)get_setting('currency', 'Kč');
 $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
 ?>
 
@@ -121,7 +122,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                 <strong class="financial-number"><?php echo (int)$invoice_total_count; ?></strong>
                 ·
                 <?php echo e(__('active_invoice_amount')); ?>
-                <span class="financial-number text-nowrap"><?php echo number_format($invoice_total_amount, 2, '.', ' '); ?> Kč</span>
+                <span class="financial-number text-nowrap"><?php echo e(formatMoney($invoice_total_amount)); ?></span>
             </p>
         </div>
         <div class="page-actions">
@@ -162,7 +163,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                     <strong class="workspace-overview__metric-value financial-number"><?php echo (int)$row['count']; ?></strong>
                 </span>
                 <span class="workspace-overview__metric-note financial-number">
-                    <?php echo number_format((float)$row['total'], 2, '.', ' '); ?> Kč
+                    <?php echo e(formatMoney($row['total'])); ?>
                 </span>
             </a>
             <?php endforeach; ?>
@@ -204,7 +205,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                                     <th class="ps-4"><?php echo __('invoice_number'); ?></th>
                                     <th><?php echo __('date_issue'); ?></th>
                                     <th><?php echo __('customer'); ?></th>
-                                    <th><?php echo __('item_name'); ?></th>
+                                    <th class="accounting-items-cell"><?php echo __('item_name'); ?></th>
                                     <th><?php echo __('status'); ?></th>
                                     <th class="text-end"><?php echo __('amount'); ?></th>
                                     <th class="text-end pe-4"><?php echo __('action'); ?></th>
@@ -227,7 +228,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                                         $preview_title = e(__('invoice') . ' ' . $inv_number);
                                     ?>
                                     <tr>
-                                        <td class="ps-4" data-label="<?php echo e(__('invoice_number')); ?>">
+                                        <td class="ps-4 cell-half" data-label="<?php echo e(__('invoice_number')); ?>">
                                             <a href="#"
                                                class="accounting-invoice-link"
                                                data-crm-action="open-preview"
@@ -244,24 +245,24 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                                                 </div>
                                             <?php endif; ?>
                                         </td>
-                                        <td class="text-nowrap" data-label="<?php echo e(__('date_issue')); ?>"><?php echo date('d.m.Y', strtotime($inv['date_issue'])); ?></td>
+                                        <td class="text-nowrap cell-half" data-label="<?php echo e(__('date_issue')); ?>"><?php echo date('d.m.Y', strtotime($inv['date_issue'])); ?></td>
                                         <td data-label="<?php echo e(__('customer')); ?>"><?php echo htmlspecialchars($inv_customer); ?></td>
-                                        <td class="accounting-items-cell" data-label="<?php echo e(__('item_name')); ?>">
+                                        <td class="accounting-items-cell<?php echo empty($inv['item_names']) ? ' cell-empty' : ''; ?>" data-label="<?php echo e(__('item_name')); ?>">
                                             <span class="text-white-75" title="<?php echo e($inv['item_names'] ?: ''); ?>">
                                                 <?php echo htmlspecialchars($inv['item_names'] ?: '—'); ?>
                                             </span>
                                         </td>
-                                        <td data-label="<?php echo e(__('status')); ?>">
+                                        <td class="cell-half" data-label="<?php echo e(__('status')); ?>">
                                             <?php echo getInvoiceStatusBadge(crmInvoiceDisplayStatus($inv)); ?>
                                             <?php if (($days_overdue = crmInvoiceDaysOverdue($inv)) > 0): ?>
                                                 <div class="small text-white-75 mt-1 text-nowrap"><?= e(sprintf(__('invoice_days_overdue'), $days_overdue)) ?></div>
                                             <?php endif; ?>
                                         </td>
-                                        <td class="text-end text-nowrap" data-label="<?php echo e(__('amount')); ?>">
+                                        <td class="text-end text-nowrap cell-half" data-label="<?php echo e(__('amount')); ?>">
                                             <strong class="financial-number">
                                                 <?php echo number_format((float)$inv['total_amount'], 2, '.', ' '); ?>
                                             </strong>
-                                            <span class="text-white-75 small"><?php echo htmlspecialchars($inv['currency'] ?? 'Kč'); ?></span>
+                                            <span class="text-white-75 small"><?php echo htmlspecialchars($inv['currency'] ?? $accounting_currency); ?></span>
                                         </td>
                                         <td class="text-end pe-4 mobile-row-actions" data-label="">
                                             <div class="btn-group btn-group-sm accounting-row-actions" role="group" aria-label="<?php echo e(__('action')); ?>">
@@ -272,7 +273,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                                                         data-preview-title="<?php echo $preview_title; ?>"
                                                         title="<?php echo e(__('preview_btn')); ?>"
                                                         aria-label="<?php echo e(__('preview_btn')); ?>">
-                                                    <i class="fas fa-eye" aria-hidden="true"></i>
+                                                    <i class="fas fa-eye" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('open_btn')); ?></span>
                                                 </button>
                                                 <button type="button"
                                                         class="btn btn-outline-secondary"
@@ -280,7 +281,7 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                                                         data-crm-id="<?php echo $inv_id; ?>"
                                                         title="<?php echo e(__('edit')); ?>"
                                                         aria-label="<?php echo e(__('edit')); ?>">
-                                                    <i class="fas fa-edit" aria-hidden="true"></i>
+                                                    <i class="fas fa-edit" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('edit_short')); ?></span>
                                                 </button>
                                                 <div class="btn-group btn-group-sm" role="group">
                                                     <button type="button"
@@ -373,11 +374,11 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                             <div class="metric-label"><?php echo e(__('status_' . ($status_key === 'issued' ? 'invoice_issued' : $status_key))); ?></div>
                             <div class="metric-value financial-number">
                                 <?php echo number_format((float)$s['total'], 2, '.', ' '); ?>
-                                <small class="metric-currency">Kč</small>
+                                <small class="metric-currency"><?php echo e($accounting_currency); ?></small>
                             </div>
                             <div class="metric-meta">
                                 <?php echo getInvoiceStatusBadge($status_key); ?>
-                                <span class="ms-2"><?php echo (int)$s['count']; ?> ks</span>
+                                <span class="ms-2"><?php echo (int)$s['count']; ?> <?php echo e(__('pcs_short')); ?></span>
                             </div>
                         </div>
                     </div>
@@ -392,11 +393,11 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                             <div class="metric-label"><?php echo e(__('status_' . $s['status'])); ?></div>
                             <div class="metric-value financial-number">
                                 <?php echo number_format((float)$s['total'], 2, '.', ' '); ?>
-                                <small class="metric-currency">Kč</small>
+                                <small class="metric-currency"><?php echo e($accounting_currency); ?></small>
                             </div>
                             <div class="metric-meta">
                                 <?php echo getInvoiceStatusBadge($s['status']); ?>
-                                <span class="ms-2"><?php echo (int)$s['count']; ?> ks</span>
+                                <span class="ms-2"><?php echo (int)$s['count']; ?> <?php echo e(__('pcs_short')); ?></span>
                             </div>
                         </div>
                     </div>
@@ -530,23 +531,23 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
 
                     <div class="row mt-3 g-3">
                         <div class="col-md-8">
-                            <label class="form-label" for="inv_notes">Notes (internal or footer)</label>
+                            <label class="form-label" for="inv_notes"><?php echo e(__('invoice_notes')); ?></label>
                             <textarea name="notes" id="inv_notes" class="form-control" rows="3"></textarea>
                         </div>
                         <div class="col-md-4">
                             <div class="accounting-totals-card">
                                 <div class="d-flex justify-content-between mb-2">
                                     <span class="text-white-75"><?php echo __('subtotal'); ?></span>
-                                    <span id="subtotal_val" class="financial-number">0.00 Kč</span>
+                                    <span id="subtotal_val" class="financial-number"><?php echo e(formatMoney(0)); ?></span>
                                 </div>
                                 <div class="d-flex justify-content-between mb-2">
-                                    <span class="text-white-75">VAT</span>
-                                    <span id="vat_val" class="financial-number">0.00 Kč</span>
+                                    <span class="text-white-75"><?php echo e(__('vat_short')); ?></span>
+                                    <span id="vat_val" class="financial-number"><?php echo e(formatMoney(0)); ?></span>
                                 </div>
                                 <hr class="my-2 border-secondary opacity-25">
                                 <div class="d-flex justify-content-between align-items-baseline">
                                     <span class="fw-bold"><?php echo __('total_amount'); ?></span>
-                                    <span id="total_val" class="financial-number fs-5 fw-bold">0.00 Kč</span>
+                                    <span id="total_val" class="financial-number fs-5 fw-bold"><?php echo e(formatMoney(0)); ?></span>
                                 </div>
                             </div>
                         </div>
@@ -864,9 +865,10 @@ function calcTotals() {
         vatTotal += lineVat;
     });
     
-    document.getElementById('subtotal_val').innerText = subtotal.toFixed(2) + ' Kč';
-    document.getElementById('vat_val').innerText = (isVatPayer ? vatTotal.toFixed(2) : '0.00') + ' Kč';
-    document.getElementById('total_val').innerText = (subtotal + (isVatPayer ? vatTotal : 0)).toFixed(2) + ' Kč';
+    const accountingCurrency = ' ' + <?php echo json_encode($accounting_currency, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+    document.getElementById('subtotal_val').innerText = subtotal.toFixed(2) + accountingCurrency;
+    document.getElementById('vat_val').innerText = (isVatPayer ? vatTotal.toFixed(2) : '0.00') + accountingCurrency;
+    document.getElementById('total_val').innerText = (subtotal + (isVatPayer ? vatTotal : 0)).toFixed(2) + accountingCurrency;
     
     // Hide/Show VAT columns in modal
     const vatTh = document.querySelector('#itemsTable thead th:nth-child(5)');

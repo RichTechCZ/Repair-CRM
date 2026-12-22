@@ -85,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 ?>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <h1><?php echo __('edit'); ?> <?php echo __('client'); ?></h1>
+    <h1><?php echo e(__('edit_customer_title')); ?></h1>
     <a href="customers.php" class="btn btn-outline-secondary"><?php echo __('back'); ?></a>
 </div>
 
@@ -156,7 +156,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 </div>
                 <div class="col-12 mt-4 d-flex justify-content-between">
                     <button type="submit" class="btn btn-primary px-5"><?php echo __('save'); ?></button>
-                    <button type="button" class="btn btn-outline-danger" data-crm-action="delete-customer" data-crm-id="<?php echo (int)$id; ?>"><?php echo __('delete'); ?> <?php echo __('client'); ?></button>
+                    <button type="button" class="btn btn-outline-danger" data-crm-action="delete-customer" data-crm-id="<?php echo (int)$id; ?>"><?php echo e(__('delete_customer')); ?></button>
                 </div>
             </div>
         </form>

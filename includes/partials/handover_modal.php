@@ -1,5 +1,5 @@
 <?php
-/** Hand over a ready order from the directory. Included from orders.php; behaviour lives in assets/js/orders.js. */
+/** Hand over a ready order from the directory or its card. Included from orders.php and view_order.php; behaviour lives in assets/js/orders.js. */
 ?>
 <div class="modal fade" id="handoverModal" tabindex="-1" aria-labelledby="handoverTitle">
     <div class="modal-dialog modal-dialog-centered">

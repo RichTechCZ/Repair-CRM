@@ -1,4 +1,4 @@
-/** Orders directory: handover dialog and the New Order draft kept in this browser tab. */
+/** Handover dialog (directory and order card) and the New Order draft kept in this browser tab. */
 $(function() {
     initHandoverDialog();
     initOrderDraft();

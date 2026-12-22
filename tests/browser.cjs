@@ -295,7 +295,20 @@ async function run() {
                 assert.equal(Number(readRow(orderPrice).final_cost), 400);
                 assert.equal(await useEstimate.count(), 0);
 
+                // The part form must open filled: an empty one wipes the SKU and both prices on save.
+                const part = readRow('SELECT id, part_name, sku FROM inventory ORDER BY id LIMIT 1');
+                await page.goto('/edit_inventory.php?id=' + part.id);
+                assert.equal(await page.locator('main [name=part_name]').inputValue(), part.part_name);
+                assert.equal(await page.locator('main [name=sku]').inputValue(), part.sku || '');
+
+                // Leaving an edited order asks first; a clean one does not.
                 await page.goto('/view_order.php?id=103');
+                const leavePrompt = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+                assert.equal(await leavePrompt(), false);
+                await amount.fill('5');
+                assert.equal(await leavePrompt(), true);
+                await amount.fill('0.00');
+                assert.equal(await leavePrompt(), false);
                 assert.equal(await amount.inputValue(), '0.00');
                 assert.equal(await useEstimate.count(), 0);
                 await amount.fill('123.45');

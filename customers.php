@@ -426,7 +426,7 @@ $hasActiveFilters = ($search !== '' || $filter_type !== '' || $filter_activity !
                             $lastOrder = $last_orders[$cid] ?? null;
                         ?>
                         <tr class="customer-row" data-customer-id="<?php echo $cid; ?>">
-                            <td class="ps-4" data-label="<?php echo e(__('client')); ?>">
+                            <td class="ps-4 cell-title" data-label="<?php echo e(__('client')); ?>">
                                 <button type="button"
                                         class="customer-name-trigger"
                                         data-crm-action="open-customer-card"
@@ -466,7 +466,7 @@ $hasActiveFilters = ($search !== '' || $filter_type !== '' || $filter_activity !
                                 <?php endif; ?>
                             </td>
 
-                            <td data-label="<?php echo e(__('repairs_col')); ?>">
+                            <td class="cell-half" data-label="<?php echo e(__('repairs_col')); ?>">
                                 <button type="button"
                                         class="btn btn-sm <?php echo $count > 0 ? 'btn-outline-primary' : 'btn-outline-secondary'; ?> rounded-pill px-3"
                                         data-customer-name="<?php echo e($displayName); ?>"
@@ -484,7 +484,7 @@ $hasActiveFilters = ($search !== '' || $filter_type !== '' || $filter_activity !
                                 <?php endif; ?>
                             </td>
 
-                            <td data-label="<?php echo e(__('last_repair')); ?>">
+                            <td class="cell-late<?php echo $lastOrder ? '' : ' cell-empty'; ?>" data-label="<?php echo e(__('last_repair')); ?>">
                                 <?php if ($lastOrder): ?>
                                     <div class="small fw-medium">
                                         <?php echo getDeviceIcon($lastOrder['device_type'] ?? 'Other'); ?>
@@ -499,7 +499,7 @@ $hasActiveFilters = ($search !== '' || $filter_type !== '' || $filter_activity !
                                 <?php endif; ?>
                             </td>
 
-                            <td class="text-end text-nowrap" data-label="<?php echo e(__('amount')); ?>">
+                            <td class="text-end text-nowrap cell-half" data-label="<?php echo e(__('amount')); ?>">
                                 <?php if ($totalSpent > 0): ?>
                                     <strong class="financial-number"><?php echo e(formatMoney($totalSpent)); ?></strong>
                                 <?php else: ?>
@@ -517,13 +517,13 @@ $hasActiveFilters = ($search !== '' || $filter_type !== '' || $filter_activity !
                                             title="<?php echo e(__('open_card')); ?>"
                                             aria-label="<?php echo e(__('open_card') . ': ' . $displayName); ?>">
                                         <i class="fas fa-id-card" aria-hidden="true"></i>
-                                        <span class="d-none d-xxl-inline ms-1"><?php echo e(__('open_btn')); ?></span>
+                                        <span class="row-action-label row-action-label--wide"><?php echo e(__('open_btn')); ?></span>
                                     </button>
                                     <a href="orders.php?new_order=1&customer_id=<?php echo $cid; ?>"
                                        class="btn btn-outline-secondary"
                                        title="<?php echo e(__('new_order')); ?>"
                                        aria-label="<?php echo e(__('new_order') . ': ' . $displayName); ?>">
-                                        <i class="fas fa-plus" aria-hidden="true"></i>
+                                        <i class="fas fa-plus" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('order')); ?></span>
                                     </a>
                                     <button type="button"
                                             class="btn btn-outline-secondary"
@@ -533,7 +533,7 @@ $hasActiveFilters = ($search !== '' || $filter_type !== '' || $filter_activity !
                                             data-customer-name="<?php echo e($displayName); ?>"
                                             title="<?php echo e(__('edit')); ?>"
                                             aria-label="<?php echo e(__('edit') . ': ' . $displayName); ?>">
-                                        <i class="fas fa-edit" aria-hidden="true"></i>
+                                        <i class="fas fa-edit" aria-hidden="true"></i><span class="row-action-label"><?php echo e(__('edit_short')); ?></span>
                                     </button>
                                 </div>
                             </td>

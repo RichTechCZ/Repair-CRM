@@ -1071,6 +1071,14 @@ assertTrue(
     strpos($headerSource, "\$_SERVER['PHP_SELF']") === false && strpos($headerSource, "basename(\$_SERVER['SCRIPT_NAME'])") !== false,
     'page permission map must use SCRIPT_NAME: PHP_SELF includes PATH_INFO and lets /page.php/x skip the check'
 );
+// header.php runs in the scope of the page: a loop variable named like page data replaces that data.
+// $item once emptied the part form, and saving it wiped the SKU and both prices.
+preg_match_all('/foreach\s*\([^)]*?\bas\s+(?:(\$\w+)\s*=>\s*)?(\$\w+)/', $headerSource, $headerLoops);
+$headerLoopVariables = array_filter(array_merge($headerLoops[1], $headerLoops[2]));
+assertTrue(
+    $headerLoopVariables !== [] && array_intersect($headerLoopVariables, ['$item', '$order', '$customer', '$invoice', '$id', '$row']) === [],
+    'header.php must not overwrite the page data it is included next to'
+);
 foreach (['edit_inventory.php' => 'admin_access', 'inventory.php' => 'admin_access', 'customers.php' => 'edit_customers', 'edit_customer.php' => 'edit_customers'] as $guardedPage => $guardPermission) {
     $guardedSource = (string)file_get_contents(__DIR__ . '/../' . $guardedPage);
     $guardPos = strpos($guardedSource, "hasPermission('{$guardPermission}')");
@@ -1202,7 +1210,7 @@ $GLOBALS['pdo'] = $pdoBeforeAudit;
 $workshopPrintSource = (string)file_get_contents(__DIR__ . '/../print_workshop.php');
 $orderPrintSource = (string)file_get_contents(__DIR__ . '/../print_order.php');
 assertTrue(
-    strpos($workshopPrintSource, "htmlspecialchars((string)\$order['device_type']") !== false
+    strpos($workshopPrintSource, "e(_l((string)\$order['device_type']))") !== false
         && strpos($workshopPrintSource, '<html lang="cs">') === false
         && strpos($orderPrintSource, '<html lang="cs">') === false,
     'print templates must escape device_type and render dynamic <html lang>'
@@ -1404,6 +1412,23 @@ assertTrue(
 assertTrue(
     strpos($ordersJs, 'sessionStorage') !== false && strpos($ordersJs, 'pin_code') === false && strpos($ordersJs, 'localStorage') === false,
     'the New Order draft stays in the tab and never contains the device PIN'
+);
+
+$viewOrderPage = (string)file_get_contents(__DIR__ . '/../view_order.php');
+assertTrue(
+    strpos($viewOrderPage, 'c.customer_type') !== false && strpos($viewOrderPage, 'crmCustomerDisplayName($order)') !== false
+        && strpos($orderPrintSource, 'c.customer_type') !== false && strpos($orderPrintSource, 'crmCustomerDisplayName($order)') !== false,
+    'the order card and A4 sheet must name a company customer as the lists do'
+);
+assertTrue(
+    strpos($viewOrderPage, 'order-handover-btn') !== false && strpos($viewOrderPage, 'partials/handover_modal.php') !== false
+        && strpos($viewOrderScripts, "'beforeunload'") !== false,
+    'the order card must offer the handover dialog and ask before unsaved changes are lost'
+);
+$loginPage = (string)file_get_contents(__DIR__ . '/../login.php');
+assertTrue(
+    preg_match('/if \(\$needsFirstAdmin\): \?>\s*<div class="login-note">/', $loginPage) === 1,
+    'the first-administrator hint must be hidden once an administrator exists'
 );
 
 echo "OK: security and financial regression checks passed\n";
