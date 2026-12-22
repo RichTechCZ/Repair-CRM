@@ -28,6 +28,9 @@ HOME_RULE = re.compile(rb"(?m)^RewriteRule \^\$ (" + RELEASE_FOLDER + rb")/index
 RUNTIME_EXTENSIONS = {".php", ".css", ".js", ".json", ".txt", ".svg", ".png", ".jpg", ".jpeg",
                       ".webp", ".gif", ".ico", ".woff", ".woff2", ".ttf"}
 RUNTIME_FOLDERS = ("api", "assets", "includes", "models")
+FTP_ATTEMPTS = 6
+FTP_RETRY_DELAY = 3
+FTP_DROPPED = (OSError, EOFError, ftplib.error_temp, ftplib.error_proto)
 
 
 def git(*args):
@@ -48,6 +51,85 @@ def connect(credentials):
         ftp.close()
         raise RuntimeError("Could not connect or authenticate over verified FTPS.") from None
     return ftp
+
+
+def already_exists(error):
+    return str(error).startswith("550") and "exist" in str(error).lower() and not missing(error)
+
+
+class ReleaseSession:
+    """FTPS session that reconnects after a drop and repeats the interrupted operation.
+
+    A drop can hide the reply to a finished rename, delete or mkdir. On a repeat, the matching
+    "missing" or "exists" reply counts as done; callers verify file contents afterwards.
+    """
+
+    def __init__(self, credentials):
+        self.credentials = credentials
+        self.ftp = connect(credentials)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.refresh()
+
+    def refresh(self):
+        """Close the connection. The next operation opens a new one."""
+        if self.ftp is not None:
+            self.ftp.close()
+            self.ftp = None
+
+    def _run(self, action, finished=None):
+        for attempt in range(FTP_ATTEMPTS):
+            try:
+                if self.ftp is None:
+                    self.ftp = connect(self.credentials)
+            except RuntimeError:
+                if attempt == FTP_ATTEMPTS - 1:
+                    raise
+            else:
+                try:
+                    return action(self.ftp)
+                except ftplib.error_perm as error:
+                    if attempt and finished and finished(error):
+                        return None
+                    raise
+                except FTP_DROPPED:
+                    if attempt == FTP_ATTEMPTS - 1:
+                        raise
+                    self.refresh()
+            print("FTPS connection dropped. Reconnecting.", file=sys.stderr, flush=True)
+            time.sleep(FTP_RETRY_DELAY * (attempt + 1))
+
+    def retrbinary(self, command, write):
+        def download(ftp):
+            out = io.BytesIO()
+            ftp.retrbinary(command, out.write)
+            return out.getvalue()
+        write(self._run(download))
+
+    def storbinary(self, command, stream):
+        data = stream.read()
+        self._run(lambda ftp: ftp.storbinary(command, io.BytesIO(data)))
+
+    def mlsd(self, path):
+        return self._run(lambda ftp: list(ftp.mlsd(path)))
+
+    def cwd(self, path):
+        self._run(lambda ftp: ftp.cwd(path))
+
+    def rename(self, source, target):
+        self._run(lambda ftp: ftp.rename(source, target), missing)
+
+    def delete(self, path):
+        self._run(lambda ftp: ftp.delete(path), missing)
+
+    def mkd(self, path):
+        self._run(lambda ftp: ftp.mkd(path), already_exists)
+
+    def rmd(self, path):
+        self._run(lambda ftp: ftp.rmd(path), missing)
 
 
 def request(path):
@@ -79,7 +161,7 @@ def retry_verification(check):
         try:
             check()
             return
-        except (RuntimeError, URLError, TimeoutError):
+        except (RuntimeError, URLError, TimeoutError, ConnectionError):
             if attempt == 4:
                 raise
             time.sleep(2)
@@ -396,6 +478,8 @@ def deploy(ftp, target, renew=lambda: None):
     if active_router(ftp) != (folder, router):
         raise RuntimeError("The hosting router changed during staging.")
     verify_health(base)
+    # Hosting drops long sessions; start the short file swap on a new one.
+    ftp.refresh()
     activate(ftp, active, changes, renew)
     retry_verification(lambda: verify_http(target, active, changes))
     renew()
@@ -407,12 +491,12 @@ def run_release(target, credentials, renew=lambda: None):
     if not REVISION.fullmatch(target):
         raise RuntimeError("Invalid production release revision.")
     assert_current_main(target)
-    with connect(credentials) as ftp:
+    with ReleaseSession(credentials) as ftp:
         try:
             deploy(ftp, target, renew)
         except Exception:
             print("Deployment failed. Checking for an unfinished transaction.", file=sys.stderr, flush=True)
-            with connect(credentials) as rollback_ftp:
+            with ReleaseSession(credentials) as rollback_ftp:
                 folder, _ = active_router(rollback_ftp)
                 renew()
                 recover(rollback_ftp, ROOT + "/" + folder, renew)

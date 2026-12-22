@@ -1,9 +1,12 @@
 """Deployment tests with an in-memory FTP server and simulated HTTPS checks."""
 
+import contextlib
 import ftplib
 import importlib.util
+import io
 import json
 from pathlib import Path, PurePosixPath
+import random
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -71,6 +74,36 @@ class MemoryFTP:
         self.directories.remove(directory)
 
 
+class DroppingFTP:
+    """One connection to a MemoryFTP server that may drop before or after an operation."""
+
+    def __init__(self, server, drop):
+        self.server, self.drop, self.alive = server, drop, True
+
+    def close(self):
+        self.alive = False
+
+    def __getattr__(self, name):
+        def call(*args):
+            if not self.alive:
+                raise ConnectionResetError("closed session")
+            moment = self.drop()
+            if moment == "before":
+                self.alive = False
+                raise ConnectionResetError("dropped before the operation")
+            if name == "mkd" and args[0] in self.server.directories:
+                raise ftplib.error_perm("550 File exists")
+            try:
+                result = getattr(self.server, name)(*args)
+            except KeyError:
+                raise ftplib.error_perm("550 No such file") from None
+            if moment == "after":
+                self.alive = False
+                raise ConnectionResetError("dropped before the reply")
+            return result
+        return call
+
+
 class DeploymentTest(unittest.TestCase):
     def setUp(self):
         self.previous = {
@@ -133,6 +166,62 @@ class DeploymentTest(unittest.TestCase):
             deploy.verify_health(BASE)
 
         self.assertEqual(self.ftp.files, self.previous)
+
+    def run_dropping_release(self, seed, assets_work):
+        self.setUp()
+        chance = random.Random(seed)
+
+        def public_request(path):
+            if not assets_work and path.startswith("assets/"):
+                raise RuntimeError("Broken public asset")
+            return self.public_request(path)
+
+        with (
+            patch.object(deploy, "connect", side_effect=lambda _: DroppingFTP(
+                self.ftp, lambda: chance.choice(("before", "after")) if chance.random() < 0.08 else None)),
+            patch.object(deploy, "request", public_request),
+            patch.object(deploy, "assert_current_main"),
+            patch.object(deploy, "deployment_files", return_value=list(self.changes[:-1])),
+            patch.object(deploy.time, "sleep"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()) as log,
+        ):
+            if assets_work:
+                deploy.run_release(TARGET, ("host", "user", "password"))
+            else:
+                with self.assertRaisesRegex(RuntimeError, "Broken public asset"):
+                    deploy.run_release(TARGET, ("host", "user", "password"))
+        self.assertNotIn(deploy.STAGE, self.ftp.directories)
+        return log.getvalue().count("Reconnecting")
+
+    def test_release_and_rollback_survive_dropped_connections(self):
+        drops = 0
+        for seed in range(40):
+            with self.subTest(seed=seed):
+                drops += self.run_dropping_release(seed, assets_work=True)
+                self.assertEqual(json.loads(self.ftp.files[MARKER]), {"revision": TARGET})
+                for path, _, new in self.changes[:-1]:
+                    self.assertEqual(self.ftp.files.get(path), new)
+                drops += self.run_dropping_release(seed, assets_work=False)
+                self.assertEqual(self.ftp.files, self.previous)
+        self.assertGreater(drops, 100)
+
+    def test_session_stops_when_the_server_stays_unavailable(self):
+        with (
+            patch.object(deploy, "connect", side_effect=lambda _: DroppingFTP(self.ftp, lambda: "before")) as connect,
+            patch.object(deploy.time, "sleep"),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(ConnectionResetError),
+        ):
+            deploy.read(deploy.ReleaseSession(("host", "user", "password")), MARKER)
+        self.assertEqual(connect.call_count, deploy.FTP_ATTEMPTS)
+
+    def test_first_attempt_reports_a_missing_source(self):
+        with patch.object(deploy, "connect", side_effect=lambda _: DroppingFTP(self.ftp, lambda: None)):
+            session = deploy.ReleaseSession(("host", "user", "password"))
+            for operation in (lambda: session.delete("/none"), lambda: session.rename("/none", "/app/x")):
+                with self.assertRaises(ftplib.error_perm):
+                    operation()
 
     def test_rollback_stops_at_unrelated_production_file(self):
         with patch.object(deploy, "request", self.public_request):

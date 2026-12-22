@@ -44,6 +44,7 @@ vendor/
 Thumbs.db
 # Local credentials, reports and tool state (never commit)
 ftp.md
+Releases/
 outputs/
 graphify-out/
 .playwright-cli/
