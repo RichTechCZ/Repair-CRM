@@ -44,17 +44,11 @@ function crmFinanceRows(PDO $pdo, string $start, string $end, ?int $techId, bool
     $periodId = $snapshots ? 'frozen.period_id' : 'NULL';
     $rate = $snapshots ? 'p.engineer_rate, ' : '';
     $cost = $snapshots ? 'frozen.inventory_cost, ' : '';
+    // Same invoice as ORDER BY date_issue DESC, id DESC. Derived tables, not WITH or
+    // window functions: the production MySQL server rejects both.
+    $activeInvoice = "(invoice_type IS NULL OR invoice_type <> 'credit_note') AND status <> 'cancelled'";
     $sql = "
-        WITH ranked_invoices AS (
-            SELECT order_id, total_amount, CASE WHEN status = 'paid' THEN payment_date END AS paid_at,
-                ROW_NUMBER() OVER (PARTITION BY order_id ORDER BY date_issue DESC, id DESC) AS position_in_order
-            FROM invoices
-            WHERE (invoice_type IS NULL OR invoice_type <> 'credit_note') AND status <> 'cancelled'
-        ), parts AS (
-            SELECT oi.order_id, " . crmOrderItemCostSql() . " AS inventory_cost
-            FROM order_items oi LEFT JOIN inventory i ON i.id = oi.inventory_id
-            GROUP BY oi.order_id
-        ), finance AS (
+        SELECT f.* $columns FROM (
             SELECT o.id, o.technician_id,
                 o.device_type, $periodId AS period_id,
                 COALESCE({$rate}t.engineer_rate, 50) AS engineer_rate,
@@ -63,13 +57,38 @@ function crmFinanceRows(PDO $pdo, string $start, string $end, ?int $techId, bool
                 COALESCE(inv.paid_at, DATE(o.shipping_date)) AS finance_date
             FROM orders o
             LEFT JOIN technicians t ON t.id = o.technician_id
-            LEFT JOIN ranked_invoices inv ON inv.order_id = o.id AND inv.position_in_order = 1
-            LEFT JOIN parts ON parts.order_id = o.id
+            LEFT JOIN (
+                SELECT chosen.order_id, chosen.total_amount,
+                    CASE WHEN chosen.status = 'paid' THEN chosen.payment_date END AS paid_at
+                FROM invoices chosen
+                INNER JOIN (
+                    SELECT eligible.order_id, MAX(eligible.id) AS id
+                    FROM invoices eligible
+                    INNER JOIN (
+                        SELECT order_id, MAX(date_issue) AS date_issue
+                        FROM invoices
+                        WHERE $activeInvoice
+                        GROUP BY order_id
+                    ) latest_date ON latest_date.order_id = eligible.order_id
+                        AND (latest_date.date_issue = eligible.date_issue
+                            OR (latest_date.date_issue IS NULL AND eligible.date_issue IS NULL))
+                    WHERE (eligible.invoice_type IS NULL OR eligible.invoice_type <> 'credit_note')
+                        AND eligible.status <> 'cancelled'
+                    GROUP BY eligible.order_id
+                ) latest_id ON latest_id.order_id = chosen.order_id AND latest_id.id = chosen.id
+            ) inv ON inv.order_id = o.id
+            LEFT JOIN (
+                SELECT oi.order_id, " . crmOrderItemCostSql() . " AS inventory_cost
+                FROM order_items oi LEFT JOIN inventory i ON i.id = oi.inventory_id
+                GROUP BY oi.order_id
+            ) parts ON parts.order_id = o.id
             $payrollJoins
             WHERE o.status IN ('Issued','Collected')
                 AND COALESCE(inv.paid_at, DATE(o.shipping_date)) BETWEEN ? AND ? $liveScope
-        )
-        SELECT f.* $columns FROM finance f $joins ORDER BY f.finance_date, f.id";
+            LIMIT 18446744073709551615 -- materialize so f.finance_date stays visible
+        ) f
+        $joins
+        ORDER BY f.finance_date, f.id";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
