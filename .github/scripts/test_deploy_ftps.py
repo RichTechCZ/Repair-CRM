@@ -19,14 +19,13 @@ spec.loader.exec_module(deploy)
 
 BASE = "a" * 40
 TARGET = "b" * 40
-FOLDER = ".crm-release-fixture"
-ACTIVE = deploy.ROOT + "/" + FOLDER
+ACTIVE = deploy.ROOT
 MARKER = ACTIVE + "/release.json"
 ROUTER = deploy.ROOT + "/.htaccess"
 RULES = (
     r"RewriteRule ^\.crm-(?:release|htaccess) - [F,L]" + "\n"
-    f"RewriteRule ^$ {FOLDER}/index.php [END]\n"
-    rf"RewriteRule ^(assets/old\.css|health\.php|index\.php)$ {FOLDER}/$1 [END]" + "\n"
+    "RewriteRule ^$ index.php [END]\n"
+    r"RewriteRule ^(assets/old\.css|health\.php|index\.php)$ - [END]" + "\n"
 ).encode()
 
 
@@ -143,7 +142,7 @@ class DeploymentTest(unittest.TestCase):
             deploy.verify_http(TARGET, ACTIVE, self.changes)
             deploy.clear_stage(self.ftp, complete=True)
 
-        self.assertEqual(deploy.active_router(self.ftp), (FOLDER, self.changes[-2][2]))
+        self.assertEqual(deploy.active_router(self.ftp), (ACTIVE, self.changes[-2][2]))
         self.assertNotIn(rb"assets/old\.css", self.ftp.files[ROUTER])
         self.assertIn(rb"assets/new/ui\.css", self.ftp.files[ROUTER])
         self.assertEqual(self.ftp.files[ACTIVE + "/.env"], self.previous[ACTIVE + "/.env"])
@@ -311,6 +310,28 @@ class DeploymentTest(unittest.TestCase):
         self.assertTrue(deploy.runtime("assets/icons/mobile.svg"))
         self.assertTrue(deploy.runtime("includes/lang.php"))
         self.assertFalse(deploy.public("includes/lang.php"))
+
+    def test_router_change_is_planned_once_when_the_application_is_in_the_root(self):
+        blobs = {BASE: b"Original Apache config\n", TARGET: b"New Apache config\n"}
+        router = blobs[BASE] + RULES
+        self.ftp.files[ROUTER] = router
+        with (
+            patch.object(deploy.subprocess, "run", return_value=SimpleNamespace(returncode=0)),
+            patch.object(deploy, "git", return_value=b".htaccess\0"),
+            patch.object(deploy, "blob", side_effect=lambda rev, path: blobs[rev]),
+        ):
+            self.assertEqual(deploy.deployment_files(self.ftp, BASE, TARGET, ACTIVE, router),
+                             [(ROUTER, router, blobs[TARGET] + RULES)])
+
+    def test_retired_release_folder_layout_is_still_recognized(self):
+        folder = ".crm-release-fixture"
+        rules = RULES.replace(b"$ index.php", f"$ {folder}/index.php".encode()).replace(
+            b"$ - [END]", f"$ {folder}/$1 [END]".encode())
+        self.ftp.files[ROUTER] = rules
+        self.assertEqual(deploy.active_router(self.ftp), (deploy.ROOT + "/" + folder, rules))
+        self.ftp.files[ROUTER] = rules.replace(f"$ {folder}/$1".encode(), b"$ -")
+        with self.assertRaisesRegex(RuntimeError, "routing could not be verified"):
+            deploy.active_router(self.ftp)
 
     def test_hosting_rules_survive_tracked_config_update(self):
         baseline = b"Original Apache config\n"

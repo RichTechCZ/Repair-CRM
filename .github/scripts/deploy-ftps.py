@@ -23,8 +23,9 @@ REPOSITORY = "RichTechCZ/Repair-CRM"
 REVISION = re.compile(r"[a-f0-9]{40}")
 HASH = re.compile(r"[a-f0-9]{64}")
 RELEASE_FOLDER = rb"\.crm-release-[a-z0-9-]+"
-WEB_RULE = re.compile(rb"(?m)^RewriteRule \^\(([^\r\n]*)\)\$ (" + RELEASE_FOLDER + rb")/\$1 \[END\]\r?$")
-HOME_RULE = re.compile(rb"(?m)^RewriteRule \^\$ (" + RELEASE_FOLDER + rb")/index\.php \[END\]\r?$")
+# The application lives directly in ROOT; the optional folder is the retired layout with release folders.
+WEB_RULE = re.compile(rb"(?m)^RewriteRule \^\(([^\r\n]*)\)\$ (?:(" + RELEASE_FOLDER + rb")/\$1|-) \[END\]\r?$")
+HOME_RULE = re.compile(rb"(?m)^RewriteRule \^\$ (?:(" + RELEASE_FOLDER + rb")/)?index\.php \[END\]\r?$")
 RUNTIME_EXTENSIONS = {".php", ".css", ".js", ".json", ".txt", ".svg", ".png", ".jpg", ".jpeg",
                       ".webp", ".gif", ".ico", ".woff", ".woff2", ".ttf"}
 RUNTIME_FOLDERS = ("api", "assets", "includes", "models")
@@ -239,7 +240,8 @@ def active_router(ftp):
         raise RuntimeError("The production Apache release routing could not be verified.")
     if b"RewriteRule ^\\.crm-(?:release|htaccess) - [F,L]" not in router:
         raise RuntimeError("The production Apache router must deny access to deployment files.")
-    return home[0][1].decode("ascii"), router
+    folder = home[0][1]
+    return ROOT + ("/" + folder.decode("ascii") if folder else ""), router
 
 
 def update_router(router, routes):
@@ -292,8 +294,10 @@ def deployment_files(ftp, base, target, active, router):
         if path == ".htaccess":
             if old is None or new is None or current is None:
                 raise RuntimeError("The production Apache configuration must exist in both revisions.")
-            updated = config_overlay(current, old, new)
             router_after = config_overlay(router, old, new)
+            if active == ROOT:
+                continue
+            updated = config_overlay(current, old, new)
         else:
             normal = lambda data: None if data is None else normalize(data)
             if current != old and (
@@ -476,8 +480,7 @@ def verify_http(target, active, changes):
 
 
 def deploy(ftp, target, renew=lambda: None, outage=False):
-    folder, router = active_router(ftp)
-    active = ROOT + "/" + folder
+    active, router = active_router(ftp)
     renew()
     recover(ftp, active, renew)
     clear_stage(ftp, renew=renew)
@@ -497,7 +500,7 @@ def deploy(ftp, target, renew=lambda: None, outage=False):
     renew()
     prepare(ftp, active, base, changes, renew, outage)
     assert_current_main(target)
-    if active_router(ftp) != (folder, router):
+    if active_router(ftp) != (active, router):
         raise RuntimeError("The hosting router changed during staging.")
     if not outage:
         verify_health(base)
@@ -520,7 +523,7 @@ def run_release(target, credentials, renew=lambda: None, outage=False):
         except Exception:
             print("Deployment failed. Checking for an unfinished transaction.", file=sys.stderr, flush=True)
             with ReleaseSession(credentials) as rollback_ftp:
-                folder, _ = active_router(rollback_ftp)
+                active, _ = active_router(rollback_ftp)
                 renew()
-                recover(rollback_ftp, ROOT + "/" + folder, renew)
+                recover(rollback_ftp, active, renew)
             raise
