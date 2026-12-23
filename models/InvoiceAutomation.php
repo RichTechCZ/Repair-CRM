@@ -24,7 +24,7 @@ function resolveInvoiceTotal($finalCost, $estimatedCost): float {
 }
 
 function myInvoiceConfig(string $envKey, string $settingKey, string $default = ''): string {
-    $envValue = getenv($envKey);
+    $envValue = crmEnv($envKey);
     if ($envValue !== false && $envValue !== '') {
         return (string)$envValue;
     }
@@ -300,7 +300,7 @@ function buildMyInvoiceClientPayload(array $invoice): array {
 
     $email = trim((string)($invoice['email'] ?? ''));
     if ($email === '') {
-        $email = trim((string)(getenv('MYINVOICE_FALLBACK_EMAIL') ?: get_setting('myinvoice_fallback_email', '')));
+        $email = trim((string)(crmEnv('MYINVOICE_FALLBACK_EMAIL') ?: get_setting('myinvoice_fallback_email', '')));
     }
     if ($email === '') {
         throw new RuntimeException('Customer email is required by MyInvoice API.');
@@ -316,20 +316,20 @@ function buildMyInvoiceClientPayload(array $invoice): array {
         'street' => $address['street'],
         'city' => $address['city'],
         'zip' => $address['zip'],
-        'country_id' => (int)(getenv('MYINVOICE_DEFAULT_COUNTRY_ID') ?: get_setting('myinvoice_default_country_id', '1')),
+        'country_id' => (int)(crmEnv('MYINVOICE_DEFAULT_COUNTRY_ID') ?: get_setting('myinvoice_default_country_id', '1')),
         'main_email' => $email,
         'phone' => trim((string)($invoice['phone'] ?? '')) ?: null,
-        'language' => getenv('MYINVOICE_DEFAULT_LANGUAGE') ?: get_setting('myinvoice_default_language', 'cs'),
+        'language' => crmEnv('MYINVOICE_DEFAULT_LANGUAGE') ?: get_setting('myinvoice_default_language', 'cs'),
         'reverse_charge' => false,
-        'payment_due_default' => (int)(getenv('MYINVOICE_PAYMENT_DUE_DAYS') ?: get_setting('myinvoice_payment_due_days', '14')),
+        'payment_due_default' => (int)(crmEnv('MYINVOICE_PAYMENT_DUE_DAYS') ?: get_setting('myinvoice_payment_due_days', '14')),
     ];
 }
 
 function splitAddressForMyInvoice(string $address): array {
     $address = trim(preg_replace('/\s+/u', ' ', $address) ?: $address);
-    $defaultStreet = getenv('MYINVOICE_DEFAULT_STREET') ?: get_setting('myinvoice_default_street', '-');
-    $defaultCity = getenv('MYINVOICE_DEFAULT_CITY') ?: get_setting('myinvoice_default_city', 'Praha');
-    $defaultZip = getenv('MYINVOICE_DEFAULT_ZIP') ?: get_setting('myinvoice_default_zip', '11000');
+    $defaultStreet = crmEnv('MYINVOICE_DEFAULT_STREET') ?: get_setting('myinvoice_default_street', '-');
+    $defaultCity = crmEnv('MYINVOICE_DEFAULT_CITY') ?: get_setting('myinvoice_default_city', 'Praha');
+    $defaultZip = crmEnv('MYINVOICE_DEFAULT_ZIP') ?: get_setting('myinvoice_default_zip', '11000');
 
     if ($address === '') {
         return ['street' => $defaultStreet, 'city' => $defaultCity, 'zip' => $defaultZip];
@@ -376,7 +376,7 @@ function buildMyInvoicePayload(MyInvoiceApiClient $client, array $invoice, int $
         'tax_date' => $invoice['date_tax'],
         'due_date' => $invoice['date_due'],
         'currency' => normalizeMyInvoiceCurrency((string)$invoice['currency']),
-        'language' => getenv('MYINVOICE_DEFAULT_LANGUAGE') ?: get_setting('myinvoice_default_language', 'cs'),
+        'language' => crmEnv('MYINVOICE_DEFAULT_LANGUAGE') ?: get_setting('myinvoice_default_language', 'cs'),
         'varsymbol' => $invoice['variable_symbol'] ?: $invoice['invoice_number'],
         'payment_method' => normalizeMyInvoicePaymentMethod((string)$invoice['payment_method']),
         'note_below_items' => trim((string)($invoice['notes'] ?? '')) ?: null,
@@ -385,7 +385,7 @@ function buildMyInvoicePayload(MyInvoiceApiClient $client, array $invoice, int $
 }
 
 function resolveMyInvoiceVatRateId(MyInvoiceApiClient $client, float $vatRate): int {
-    $configured = getenv('MYINVOICE_DEFAULT_VAT_RATE_ID') ?: get_setting('myinvoice_default_vat_rate_id', '');
+    $configured = crmEnv('MYINVOICE_DEFAULT_VAT_RATE_ID') ?: get_setting('myinvoice_default_vat_rate_id', '');
     try {
         $rates = $client->getVatRates();
         foreach ($rates as $rate) {

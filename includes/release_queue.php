@@ -1,5 +1,6 @@
 <?php
 
+require_once __DIR__ . '/env_loader.php';
 require_once __DIR__ . '/release_info.php';
 
 const CRM_RELEASE_QUEUE_KEY = 'github_release_request';
@@ -8,7 +9,7 @@ const CRM_RELEASE_METADATA_KEY = 'github_release_check_v3';
 
 function crmReleaseWorkerHash(): string
 {
-    $hash = (string)getenv('CRM_UPDATE_WORKER_TOKEN_HASH');
+    $hash = (string)crmEnv('CRM_UPDATE_WORKER_TOKEN_HASH');
     return preg_match('/^[a-f0-9]{64}$/D', $hash) ? $hash : '';
 }
 

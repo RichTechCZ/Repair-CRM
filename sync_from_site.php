@@ -3,7 +3,7 @@ require_once 'includes/config.php';
 require_once 'includes/functions.php';
 require_once 'models/OrderStatusService.php';
 
-$sync_token = trim((string)(getenv('SYNC_TOKEN') ?: ''));
+$sync_token = trim((string)(crmEnv('SYNC_TOKEN') ?: ''));
 if ($sync_token === '') {
     http_response_code(503);
     echo "SYNC_TOKEN is not configured\n";

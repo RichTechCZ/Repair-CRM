@@ -27,7 +27,7 @@ function crmConfigurationFailure(string $logMessage, string $publicMessage = 'In
 // ── Timezone ─────────────────────────────────────────────────────────────────
 // Report periods compare PHP date() boundaries with MySQL NOW()/CURRENT_TIMESTAMP.
 // CRM_TIMEZONE pins both to one zone (see PDO init below); unset keeps host defaults.
-$crmTimezone = trim((string)(getenv('CRM_TIMEZONE') ?: ''));
+$crmTimezone = trim((string)(crmEnv('CRM_TIMEZONE') ?: ''));
 if ($crmTimezone !== '') {
     if (!in_array($crmTimezone, timezone_identifiers_list(), true)) {
         crmConfigurationFailure('CRM_TIMEZONE is not a valid timezone identifier: ' . $crmTimezone);
@@ -45,7 +45,7 @@ header('Cache-Control: private, no-store, must-revalidate');
 header('X-Robots-Tag: noindex, nofollow');
 
 // ── Session Security (must be set BEFORE session_start) ──────────────────────
-$trustProxyHttps = filter_var(getenv('CRM_TRUST_PROXY_HTTPS') ?: '0', FILTER_VALIDATE_BOOL);
+$trustProxyHttps = filter_var(crmEnv('CRM_TRUST_PROXY_HTTPS') ?: '0', FILTER_VALIDATE_BOOL);
 $sessionUsesHttps = requestUsesHttps($_SERVER, $trustProxyHttps);
 if ($sessionUsesHttps) {
     // Browsers must never downgrade the CRM (and its session cookie) to plain HTTP.
@@ -102,17 +102,17 @@ if (empty($_SESSION['csrf_token'])) {
 }
 
 // ── Database ──────────────────────────────────────────────────────────────────
-$crmEnvironment = strtolower(trim((string)(getenv('CRM_ENV') ?: 'development')));
+$crmEnvironment = strtolower(trim((string)(crmEnv('CRM_ENV') ?: 'development')));
 $crmIsProduction = in_array($crmEnvironment, ['production', 'prod'], true);
 if ($crmIsProduction && PHP_SAPI !== 'cli') {
     // Never rely on the host php.ini: stack traces and paths must not reach the browser.
     ini_set('display_errors', '0');
     ini_set('log_errors', '1');
 }
-$dbHost = trim((string)(getenv('DB_HOST') ?: ''));
-$dbName = trim((string)(getenv('DB_NAME') ?: ''));
-$dbUser = trim((string)(getenv('DB_USER') ?: ''));
-$dbPass = (string)(getenv('DB_PASS') ?: '');
+$dbHost = trim((string)(crmEnv('DB_HOST') ?: ''));
+$dbName = trim((string)(crmEnv('DB_NAME') ?: ''));
+$dbUser = trim((string)(crmEnv('DB_USER') ?: ''));
+$dbPass = (string)(crmEnv('DB_PASS') ?: '');
 
 if ($crmIsProduction) {
     if ($dbHost === '' || $dbName === '' || $dbUser === '' || $dbPass === '') {
@@ -135,7 +135,7 @@ if ($crmIsProduction) {
 
 define('DB_HOST', $dbHost);
 // Optional non-default port (empty = driver default 3306).
-$dbPort = (int)(getenv('DB_PORT') ?: 0);
+$dbPort = (int)(crmEnv('DB_PORT') ?: 0);
 define('DB_PORT_DSN', $dbPort > 0 && $dbPort < 65536 ? ';port=' . $dbPort : '');
 define('DB_NAME', $dbName);
 define('DB_USER', $dbUser);
@@ -222,7 +222,7 @@ if (!empty($_SESSION['user_id'])) {
 }
 
 // ── Telegram token ────────────────────────────────────────────────────────────
-$environmentTelegramToken = trim((string)(getenv('TG_BOT_TOKEN') ?: ''));
+$environmentTelegramToken = trim((string)(crmEnv('TG_BOT_TOKEN') ?: ''));
 if ($environmentTelegramToken !== '') {
     define('TG_BOT_TOKEN', $environmentTelegramToken);
 }

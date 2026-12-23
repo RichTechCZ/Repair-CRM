@@ -24,8 +24,8 @@ if ($migrationEnv !== false && $migrationEnv !== '') {
 require_once __DIR__ . '/includes/config.php';
 require_once __DIR__ . '/includes/migration_runner.php';
 
-$migrationUser = trim((string)(getenv('DB_MIGRATION_USER') ?: ''));
-$migrationPass = (string)(getenv('DB_MIGRATION_PASS') ?: '');
+$migrationUser = trim((string)(crmEnv('DB_MIGRATION_USER') ?: ''));
+$migrationPass = (string)(crmEnv('DB_MIGRATION_PASS') ?: '');
 if ($crmIsProduction && ($migrationUser === '' || $migrationPass === '')) {
     fwrite(STDERR, "Production migrations require DB_MIGRATION_USER and DB_MIGRATION_PASS.\n");
     exit(1);

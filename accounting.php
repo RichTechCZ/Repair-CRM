@@ -643,34 +643,34 @@ $active_tab = ($_GET['tab'] ?? 'list') === 'stats' ? 'stats' : 'list';
                         <div class="col-12">
                             <div class="section-kicker mb-1">MyInvoice.cz API</div>
                             <div class="form-text">API token and base URL are read from <code>MYINVOICE_API_TOKEN</code> / <code>MYINVOICE_API_BASE_URL</code> in <code>.env</code>.</div>
-                            <?php if (get_setting('myinvoice_enabled', '0') === '1' && (trim((string)getenv('MYINVOICE_API_BASE_URL')) === '' || trim((string)getenv('MYINVOICE_API_TOKEN')) === '')): ?>
+                            <?php if (get_setting('myinvoice_enabled', '0') === '1' && (trim((string)crmEnv('MYINVOICE_API_BASE_URL')) === '' || trim((string)crmEnv('MYINVOICE_API_TOKEN')) === '')): ?>
                                 <div class="alert alert-warning small mt-2 mb-0" role="status">MyInvoice: <code>MYINVOICE_API_BASE_URL</code> / <code>MYINVOICE_API_TOKEN</code> — <?php echo e(__('missing_data')); ?></div>
                             <?php endif; ?>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">API base URL</label>
-                            <input type="url" class="form-control" value="<?php echo e((string)(getenv('MYINVOICE_API_BASE_URL') ?: '')); ?>" readonly aria-describedby="myinvoiceBaseUrlHelp">
+                            <input type="url" class="form-control" value="<?php echo e((string)(crmEnv('MYINVOICE_API_BASE_URL') ?: '')); ?>" readonly aria-describedby="myinvoiceBaseUrlHelp">
                             <div class="form-text" id="myinvoiceBaseUrlHelp">MYINVOICE_API_BASE_URL (.env)</div>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label">Country ID</label>
-                            <input type="number" name="myinvoice_default_country_id" class="form-control" min="1" value="<?php echo e(get_setting('myinvoice_default_country_id', getenv('MYINVOICE_DEFAULT_COUNTRY_ID') ?: '1')); ?>">
+                            <input type="number" name="myinvoice_default_country_id" class="form-control" min="1" value="<?php echo e(get_setting('myinvoice_default_country_id', crmEnv('MYINVOICE_DEFAULT_COUNTRY_ID') ?: '1')); ?>">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label">Fallback ZIP</label>
-                            <input type="text" name="myinvoice_default_zip" class="form-control" value="<?php echo e(get_setting('myinvoice_default_zip', getenv('MYINVOICE_DEFAULT_ZIP') ?: '11000')); ?>">
+                            <input type="text" name="myinvoice_default_zip" class="form-control" value="<?php echo e(get_setting('myinvoice_default_zip', crmEnv('MYINVOICE_DEFAULT_ZIP') ?: '11000')); ?>">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Fallback street</label>
-                            <input type="text" name="myinvoice_default_street" class="form-control" value="<?php echo e(get_setting('myinvoice_default_street', getenv('MYINVOICE_DEFAULT_STREET') ?: '-')); ?>">
+                            <input type="text" name="myinvoice_default_street" class="form-control" value="<?php echo e(get_setting('myinvoice_default_street', crmEnv('MYINVOICE_DEFAULT_STREET') ?: '-')); ?>">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Fallback city</label>
-                            <input type="text" name="myinvoice_default_city" class="form-control" value="<?php echo e(get_setting('myinvoice_default_city', getenv('MYINVOICE_DEFAULT_CITY') ?: 'Praha')); ?>">
+                            <input type="text" name="myinvoice_default_city" class="form-control" value="<?php echo e(get_setting('myinvoice_default_city', crmEnv('MYINVOICE_DEFAULT_CITY') ?: 'Praha')); ?>">
                         </div>
                         <div class="col-12">
                             <label class="form-label">Fallback email</label>
-                            <input type="email" name="myinvoice_fallback_email" class="form-control" value="<?php echo e(get_setting('myinvoice_fallback_email', getenv('MYINVOICE_FALLBACK_EMAIL') ?: '')); ?>">
+                            <input type="email" name="myinvoice_fallback_email" class="form-control" value="<?php echo e(get_setting('myinvoice_fallback_email', crmEnv('MYINVOICE_FALLBACK_EMAIL') ?: '')); ?>">
                             <div class="form-text">Used only when a CRM customer has no email. Leave empty to fail safely instead of creating invoices with a placeholder address.</div>
                         </div>
                         <div class="col-md-6">

@@ -206,6 +206,42 @@ class DeploymentTest(unittest.TestCase):
                 self.assertEqual(self.ftp.files, self.previous)
         self.assertGreater(drops, 100)
 
+    def run_outage_release(self, health_code=500, fixed=True):
+        self.setUp()
+
+        def public_request(path):
+            revision = json.loads(self.ftp.files[MARKER])["revision"]
+            if path == "health.php" and health_code and not (fixed and revision == TARGET):
+                raise HTTPError("https://example.test/health.php", health_code, "Error", {}, None)
+            return self.public_request(path)
+
+        with (
+            patch.object(deploy, "connect", side_effect=lambda _: DroppingFTP(self.ftp, lambda: None)),
+            patch.object(deploy, "request", public_request),
+            patch.object(deploy, "assert_current_main"),
+            patch.object(deploy, "deployment_files", return_value=list(self.changes[:-1])),
+            patch.object(deploy.time, "sleep"),
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            deploy.run_release(TARGET, ("host", "user", "password"), outage=True)
+
+    def test_outage_release_installs_a_fix_and_requires_the_new_revision_to_run(self):
+        self.run_outage_release()
+        self.assertEqual(json.loads(self.ftp.files[MARKER]), {"revision": TARGET})
+        self.assertNotIn(deploy.STAGE, self.ftp.directories)
+
+        with self.assertRaises(HTTPError):
+            self.run_outage_release(fixed=False)
+        self.assertEqual(self.ftp.files, self.previous)
+        self.assertNotIn(deploy.STAGE, self.ftp.directories)
+
+    def test_outage_release_is_refused_unless_php_answers_500(self):
+        for code, message in ((None, "Use a normal release"), (503, "not a PHP outage")):
+            with self.subTest(code=code), self.assertRaisesRegex(RuntimeError, message):
+                self.run_outage_release(health_code=code)
+            self.assertEqual(self.ftp.files, self.previous)
+
     def test_session_stops_when_the_server_stays_unavailable(self):
         with (
             patch.object(deploy, "connect", side_effect=lambda _: DroppingFTP(self.ftp, lambda: "before")) as connect,

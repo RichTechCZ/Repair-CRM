@@ -1349,7 +1349,7 @@ function set_setting($key, $value) {
 
 function crmBackupDirectory(bool $create = false): string
 {
-    $configured = trim((string)(getenv('CRM_BACKUP_DIR') ?: ''));
+    $configured = trim((string)(crmEnv('CRM_BACKUP_DIR') ?: ''));
     if ($configured !== '') {
         $dir = rtrim($configured, "/\\") . DIRECTORY_SEPARATOR;
     } else {
@@ -1623,7 +1623,7 @@ function crmNormalizePublicStatusToken(?string $token): string
  */
 function crmPublicBaseUrl(): string
 {
-    return rtrim((string)(getenv('CRM_PUBLIC_BASE_URL') ?: 'https://app.servis.expert'), '/');
+    return rtrim((string)(crmEnv('CRM_PUBLIC_BASE_URL') ?: 'https://app.servis.expert'), '/');
 }
 
 /**

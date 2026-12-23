@@ -6,7 +6,7 @@ require_once __DIR__ . '/includes/env_loader.php';
 require_once __DIR__ . '/includes/telegram_webhook_security.php';
 loadEnv(__DIR__ . '/.env');
 
-$webhookSecret = trim((string)(getenv('TELEGRAM_WEBHOOK_SECRET') ?: ''));
+$webhookSecret = trim((string)(crmEnv('TELEGRAM_WEBHOOK_SECRET') ?: ''));
 $providedSecret = (string)($_SERVER['HTTP_X_TELEGRAM_BOT_API_SECRET_TOKEN'] ?? '');
 if (!isValidTelegramWebhookSecret($webhookSecret, $providedSecret)) {
     // Fail closed: a request without the configured Telegram secret is never a webhook update.

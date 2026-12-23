@@ -1431,5 +1431,34 @@ assertTrue(
     'the first-administrator hint must be hidden once an administrator exists'
 );
 
+// Hosting may disable putenv() at any time: settings from .env must still reach the application.
+$envFixture = tempnam(sys_get_temp_dir(), 'crm-env-');
+file_put_contents($envFixture, "CRM_TEST_SETTING=\"from file\"\nCRM_TEST_EMPTY=\n");
+$envProbe = 'require $argv[1]; loadEnv($argv[2]);'
+    . ' echo json_encode([crmEnv("CRM_TEST_SETTING"), crmEnv("CRM_TEST_EMPTY"), crmEnv("CRM_TEST_MISSING")]);';
+foreach (['', 'putenv'] as $disabledFunctions) {
+    $envOutput = [];
+    exec(implode(' ', array_map('escapeshellarg', [
+        PHP_BINARY, '-d', 'disable_functions=' . $disabledFunctions, '-r', str_replace('"', "'", $envProbe),
+        realpath(__DIR__ . '/../includes/env_loader.php'), $envFixture,
+    ])) . ' 2>&1', $envOutput);
+    assertSameValue('["from file","",false]', implode("\n", $envOutput), 'settings must load with disabled functions: ' . ($disabledFunctions ?: 'none'));
+}
+unlink($envFixture);
+$envReaders = array_merge(...array_map(
+    static fn(string $folder): array => glob(__DIR__ . '/../' . $folder . '*.php') ?: [],
+    ['', 'api/', 'includes/', 'includes/partials/', 'models/']
+));
+foreach ($envReaders as $envReader) {
+    // The loader owns the access; the CLI runner reads one real shell variable before loading it.
+    if (in_array(basename($envReader), ['env_loader.php', 'run_migrations.php'], true)) {
+        continue;
+    }
+    assertTrue(
+        preg_match('/\b(?:getenv|putenv)\(/', (string)file_get_contents($envReader)) === 0,
+        basename($envReader) . ' must read settings through crmEnv()'
+    );
+}
+
 echo "OK: security and financial regression checks passed\n";
 

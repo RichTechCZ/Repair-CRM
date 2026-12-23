@@ -12,7 +12,7 @@ class NVIDIAModel {
     private $stream = true;
     
     public function __construct($apiKey = null) {
-        $this->apiKey = $apiKey ?? getenv('NVIDIA_API_KEY') ?: '';
+        $this->apiKey = $apiKey ?? crmEnv('NVIDIA_API_KEY') ?: '';
         $this->headers = [
             "Authorization" => "Bearer " . $this->apiKey,
             "Accept" => $this->stream ? "text/event-stream" : "application/json"

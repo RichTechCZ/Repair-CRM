@@ -47,8 +47,8 @@ if (isset($_POST['update_integrations']) && $is_admin_check) {
     if ($incoming_tg !== '') {
         // The webhook must be registered with the same secret_token that tg_webhook.php
         // enforces; otherwise Telegram stops sending the header and every update is rejected.
-        $webhook_url = trim((string)(getenv('TELEGRAM_WEBHOOK_URL') ?: ''));
-        $webhook_secret = trim((string)(getenv('TELEGRAM_WEBHOOK_SECRET') ?: ''));
+        $webhook_url = trim((string)(crmEnv('TELEGRAM_WEBHOOK_URL') ?: ''));
+        $webhook_secret = trim((string)(crmEnv('TELEGRAM_WEBHOOK_SECRET') ?: ''));
         if (
             function_exists('curl_init')
             && isValidTelegramWebhookUrl($webhook_url)

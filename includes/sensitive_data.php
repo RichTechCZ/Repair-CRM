@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/env_loader.php';
+
 const CRM_SENSITIVE_VALUE_PREFIX = 'enc:v1:';
 
 function crmSensitiveDataKey(): string
@@ -9,7 +11,7 @@ function crmSensitiveDataKey(): string
         return $key;
     }
 
-    $encoded = trim((string)(getenv('CRM_DATA_ENCRYPTION_KEY') ?: ''));
+    $encoded = trim((string)(crmEnv('CRM_DATA_ENCRYPTION_KEY') ?: ''));
     $decoded = base64_decode($encoded, true);
     if ($decoded === false || strlen($decoded) !== 32) {
         throw new RuntimeException('CRM_DATA_ENCRYPTION_KEY must be a base64-encoded 32-byte key.');

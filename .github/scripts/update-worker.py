@@ -141,7 +141,11 @@ def main():
     mode.add_argument("--init", action="store_true")
     mode.add_argument("--watch", action="store_true")
     mode.add_argument("--bootstrap", metavar="COMMIT")
+    parser.add_argument("--outage", action="store_true",
+                        help="with --bootstrap: release a fix while production PHP answers HTTP 500")
     args = parser.parse_args()
+    if args.outage and not args.bootstrap:
+        parser.error("--outage requires --bootstrap COMMIT")
     state = args.state.resolve()
     if args.init:
         initialize(state)
@@ -150,7 +154,7 @@ def main():
     logging.basicConfig(filename=state / "worker.log", level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if args.bootstrap:
         fetch_release(state, args.bootstrap)
-        deploy.run_release(args.bootstrap, load_ftp_credentials(args.credentials))
+        deploy.run_release(args.bootstrap, load_ftp_credentials(args.credentials), outage=args.outage)
         return
 
     token = read_token(state)

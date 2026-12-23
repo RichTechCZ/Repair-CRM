@@ -156,6 +156,22 @@ def verify_health(expected):
         raise RuntimeError(f"Production did not confirm revision {expected}.")
 
 
+def outage_base(marker):
+    """Installed revision for a site that cannot answer health checks because PHP stops with HTTP 500."""
+    try:
+        request("health.php")
+    except HTTPError as error:
+        error.close()
+        if error.code != 500:
+            raise RuntimeError(f"Production health returned HTTP {error.code}, not a PHP outage.") from None
+    else:
+        raise RuntimeError("Production answers health checks. Use a normal release.")
+    revision = json.loads(marker or b"{}").get("revision", "")
+    if not REVISION.fullmatch(revision):
+        raise RuntimeError("The installed revision marker could not be verified.")
+    return revision
+
+
 def retry_verification(check):
     for attempt in range(5):
         try:
@@ -358,13 +374,16 @@ def recover(ftp, active, renew=lambda: None):
         if digest(read(ftp, path)) != row["old"]:
             raise RuntimeError("Rollback failed verification for " + path)
 
-    retry_verification(lambda: verify_health(plan["base"]))
+    # After an outage release the previous files are verified by hash only: they did not run before either.
+    outage = plan.get("outage") is True
+    if not outage:
+        retry_verification(lambda: verify_health(plan["base"]))
     renew()
     clear_stage(ftp, complete=True, renew=renew)
-    print(f"Restored and verified previous revision {plan['base']}.", flush=True)
+    print(f"Restored {'files of' if outage else 'and verified'} previous revision {plan['base']}.", flush=True)
 
 
-def prepare(ftp, active, base, changes, renew=lambda: None):
+def prepare(ftp, active, base, changes, renew=lambda: None, outage=False):
     ftp.mkd(STAGE)
     put(ftp, STAGE + "/probe-1", b"next")
     try:
@@ -389,7 +408,8 @@ def prepare(ftp, active, base, changes, renew=lambda: None):
         if new is not None:
             put(ftp, f"{STAGE}/{index}.new", new)
         files.append({"path": path, "old": digest(old), "new": digest(new)})
-    put(ftp, STAGE + "/plan.pending", json.dumps({"active": active, "base": base, "files": files}).encode())
+    put(ftp, STAGE + "/plan.pending", json.dumps(
+        {"active": active, "base": base, "outage": outage, "files": files}).encode())
     ftp.rename(STAGE + "/plan.pending", JOURNAL)
 
 
@@ -455,29 +475,32 @@ def verify_http(target, active, changes):
             raise RuntimeError("Production asset failed HTTP verification: " + path)
 
 
-def deploy(ftp, target, renew=lambda: None):
+def deploy(ftp, target, renew=lambda: None, outage=False):
     folder, router = active_router(ftp)
     active = ROOT + "/" + folder
     renew()
     recover(ftp, active, renew)
     clear_stage(ftp, renew=renew)
-    base = health()
     marker = active + "/release.json"
     old_marker = read(ftp, marker)
+    base = outage_base(old_marker) if outage else health()
     if not old_marker or json.loads(old_marker).get("revision") != base:
         raise RuntimeError("FTPS and HTTPS reported different installed revisions.")
     if base == target:
+        if outage:
+            raise RuntimeError("The requested revision is already installed and does not run.")
         print(f"Production already serves healthy revision {target}.")
         return
 
     changes = deployment_files(ftp, base, target, active, router)
     changes.append((marker, old_marker, (json.dumps({"revision": target}) + "\n").encode()))
     renew()
-    prepare(ftp, active, base, changes, renew)
+    prepare(ftp, active, base, changes, renew, outage)
     assert_current_main(target)
     if active_router(ftp) != (folder, router):
         raise RuntimeError("The hosting router changed during staging.")
-    verify_health(base)
+    if not outage:
+        verify_health(base)
     # Hosting drops long sessions; start the short file swap on a new one.
     ftp.refresh()
     activate(ftp, active, changes, renew)
@@ -487,13 +510,13 @@ def deploy(ftp, target, renew=lambda: None):
     print(f"Production is serving verified revision {target} ({len(changes) - 1} updated files).", flush=True)
 
 
-def run_release(target, credentials, renew=lambda: None):
+def run_release(target, credentials, renew=lambda: None, outage=False):
     if not REVISION.fullmatch(target):
         raise RuntimeError("Invalid production release revision.")
     assert_current_main(target)
     with ReleaseSession(credentials) as ftp:
         try:
-            deploy(ftp, target, renew)
+            deploy(ftp, target, renew, outage)
         except Exception:
             print("Deployment failed. Checking for an unfinished transaction.", file=sys.stderr, flush=True)
             with ReleaseSession(credentials) as rollback_ftp:

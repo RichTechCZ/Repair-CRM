@@ -1,7 +1,7 @@
 <?php
 /**
  * Lightweight .env file loader.
- * Reads key=value pairs from a .env file and populates $_ENV, $_SERVER, and putenv().
+ * Reads key=value pairs from a .env file and populates $_ENV, $_SERVER and, where the host allows it, putenv().
  * Lines starting with # are treated as comments and skipped.
  */
 function loadEnv(string $path): void {
@@ -34,9 +34,23 @@ function loadEnv(string $path): void {
         }
 
         if (!array_key_exists($name, $_ENV)) {
-            putenv("$name=$value");
+            // Shared hosting can disable putenv(); crmEnv() then reads $_ENV.
+            if (function_exists('putenv')) {
+                putenv("$name=$value");
+            }
             $_ENV[$name]    = $value;
             $_SERVER[$name] = $value;
         }
     }
+}
+
+/**
+ * Reads one setting from the loaded .env file or the process environment; false when it is not set.
+ * Application code uses this instead of getenv(), which cannot see .env values without putenv().
+ */
+function crmEnv(string $name): string|false {
+    if (!function_exists('putenv') && array_key_exists($name, $_ENV)) {
+        return (string)$_ENV[$name];
+    }
+    return getenv($name);
 }

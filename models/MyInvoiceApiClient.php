@@ -27,10 +27,10 @@ class MyInvoiceApiClient {
     public function __construct(?string $baseUrl = null, ?string $token = null, ?int $supplierId = null) {
         // The bearer token lives in the environment, so its destination must too: a base URL taken
         // from editable settings would let anyone with settings access redirect the token.
-        $configuredBaseUrl = $baseUrl ?: (string)(getenv('MYINVOICE_API_BASE_URL') ?: '');
+        $configuredBaseUrl = $baseUrl ?: (string)(crmEnv('MYINVOICE_API_BASE_URL') ?: '');
         $this->baseUrl = rtrim($configuredBaseUrl, '/');
-        $this->token = $token ?: (getenv('MYINVOICE_API_TOKEN') ?: '');
-        $supplier = $supplierId ?? (getenv('MYINVOICE_SUPPLIER_ID') ?: null);
+        $this->token = $token ?: (crmEnv('MYINVOICE_API_TOKEN') ?: '');
+        $supplier = $supplierId ?? (crmEnv('MYINVOICE_SUPPLIER_ID') ?: null);
         $this->supplierId = ($supplier !== null && $supplier !== '') ? (int)$supplier : null;
     }
 

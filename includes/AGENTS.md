@@ -9,6 +9,7 @@ Root AGENTS.md -> includes/AGENTS.md
 ## Local Contracts
 
 - `crmOrderListFilters()` validates the Orders filters and sort. The technician filter is ignored for scoped technicians. Handover method labels come only from `crmShippingMethods()`.
+- Read settings only through `crmEnv()` in `env_loader.php`, never `getenv()` directly: hosting can disable `putenv()`, and `.env` values are then visible only to `crmEnv()`.
 - `header.php` runs in the page's own scope: loop variables use the `$nav_` prefix and must never reuse page data names such as `$item` or `$order`.
 - `partials/handover_modal.php` (Orders and the order card) submits to `api/update_order_status.php` with the order version and never promotes an estimate without the operator's explicit action.
 - Before migration 011, payroll is preview-only. Approval requires both snapshot tables.

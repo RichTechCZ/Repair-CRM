@@ -29,8 +29,8 @@ if (!validateCsrfToken($_POST['csrf_token'] ?? '')) {
 }
 
 try {
-    $webhookUrl = trim((string)(getenv('TELEGRAM_WEBHOOK_URL') ?: ''));
-    $webhookSecret = trim((string)(getenv('TELEGRAM_WEBHOOK_SECRET') ?: ''));
+    $webhookUrl = trim((string)(crmEnv('TELEGRAM_WEBHOOK_URL') ?: ''));
+    $webhookSecret = trim((string)(crmEnv('TELEGRAM_WEBHOOK_SECRET') ?: ''));
 
     if (!defined('TG_BOT_TOKEN') || TG_BOT_TOKEN === '') {
         throw new RuntimeException('Telegram bot token is not configured.');

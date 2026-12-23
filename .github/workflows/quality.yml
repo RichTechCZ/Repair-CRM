@@ -77,7 +77,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/crm-browser" --no-save playwright@1.58.2
           "$RUNNER_TEMP/crm-browser/node_modules/.bin/playwright" install --with-deps chromium
           # Status tests must not send real Telegram or invoice requests.
-          php -d disable_functions=curl_init -d allow_url_fopen=0 -S 127.0.0.1:34973 -t . > "$RUNNER_TEMP/crm-web.log" 2>&1 &
+          php -d disable_functions=curl_init,putenv -d allow_url_fopen=0 -S 127.0.0.1:34973 -t . > "$RUNNER_TEMP/crm-web.log" 2>&1 &
           web_pid=$!
           trap 'kill "$web_pid"' EXIT
           NODE_PATH="$RUNNER_TEMP/crm-browser/node_modules" node tests/browser.cjs
